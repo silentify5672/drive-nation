@@ -1,0 +1,27 @@
+-- Highcrest delivery addresses (round 45, stage 6): one stop per mansion / venue, at its gate or court (where a car
+-- can stop), and the house itself. Loaded by DeliveryServer like DeliveryExtras (village = "Highcrest").
+return {
+	{ name = "The Glass Crown", kind = "home", village = "Highcrest", p = Vector3.new(1636.0, 86.0, 400.0), h = Vector3.new(1548.0, 90.5, 325.6) },
+	{ name = "Palazzo Bianco", kind = "home", village = "Highcrest", p = Vector3.new(1284.0, 49.5, -300.0), h = Vector3.new(1312.9, 65.0, -315.7) },
+	{ name = "Villa Serena", kind = "home", village = "Highcrest", p = Vector3.new(1585.0, 20.0, 662.0), h = Vector3.new(1600.3, 45.3, 615.2) },
+	{ name = "Casa del Sol", kind = "home", village = "Highcrest", p = Vector3.new(1220.0, 7.4, -573.4), h = Vector3.new(1220.0, 13.2, -591.8) },
+	{ name = "Ashworth Manor", kind = "home", village = "Highcrest", p = Vector3.new(1128.0, 6.2, -472.6), h = Vector3.new(1128.0, 22.6, -439.8) },
+	{ name = "Timber Peak Lodge", kind = "home", village = "Highcrest", p = Vector3.new(1322.0, 14.0, 291.4), h = Vector3.new(1322.0, 33.9, 312.7) },
+	{ name = "Nordhus", kind = "home", village = "Highcrest", p = Vector3.new(1394.6, 20.3, -44.0), h = Vector3.new(1364.3, 32.4, -44.0) },
+	{ name = "Koi House", kind = "home", village = "Highcrest", p = Vector3.new(1444.4, 23.0, 44.0), h = Vector3.new(1469.7, 26.4, 38.0) },
+	{ name = "The Perch", kind = "home", village = "Highcrest", p = Vector3.new(1473.0, 13.7, -346.0), h = Vector3.new(1495.3, 14.5, -346.1) },
+	{ name = "The Blocks", kind = "home", village = "Highcrest", p = Vector3.new(1099.4, 4.0, -226.0), h = Vector3.new(1130.4, 13.9, -250.0) },
+	{ name = "The Pebble", kind = "home", village = "Highcrest", p = Vector3.new(1604.2, 4.5, -14.0), h = Vector3.new(1606.7, 8.7, -25.0) },
+	{ name = "Riad Amara", kind = "home", village = "Highcrest", p = Vector3.new(1365.0, 16.0, 498.0), h = Vector3.new(1349.1, 24.2, 483.8) },
+	{ name = "The Butterfly", kind = "home", village = "Highcrest", p = Vector3.new(1725.2, 30.5, 284.0), h = Vector3.new(1740.1, 36.6, 268.7) },
+	{ name = "Magnolia House", kind = "home", village = "Highcrest", p = Vector3.new(1325.6, 10.0, 575.0), h = Vector3.new(1332.1, 24.5, 572.5) },
+	{ name = "Lagoon Villa", kind = "home", village = "Highcrest", p = Vector3.new(1398.6, 11.0, 655.0), h = Vector3.new(1374.6, 20.6, 644.8) },
+	{ name = "The Deco", kind = "home", village = "Highcrest", p = Vector3.new(1797.4, 16.5, 494.0), h = Vector3.new(1828.1, 24.6, 493.9) },
+	{ name = "The Glass Cube", kind = "home", village = "Highcrest", p = Vector3.new(1568.0, 44.5, 157.6), h = Vector3.new(1568.0, 37.7, 137.7) },
+	{ name = "Highcrest Country Club", kind = "business", village = "Highcrest", p = Vector3.new(1610.0, 3.2, -228.0), h = Vector3.new(1672.5, 10.3, -400.2) },
+	{ name = "Highcrest Lake boathouse", kind = "business", village = "Highcrest", p = Vector3.new(1215.6, 3.2, 140.0), h = Vector3.new(1160.8, 9.5, 133.4) },
+	{ name = "Highcrest Residences", kind = "home", village = "Highcrest", p = Vector3.new(1744.4, 3.2, -10.0), h = Vector3.new(1781.0, 4.0, -29.0) },
+	{ name = "The Overlook restaurant", kind = "business", village = "Highcrest", p = Vector3.new(1113.6, 16.0, -366.0), h = Vector3.new(1103.1, 16.3, -325.9) },
+	{ name = "Highcrest Parade", kind = "business", village = "Highcrest", p = Vector3.new(1770.6, 14.5, 561.0), h = Vector3.new(1810.4, 20.7, 600.0) },
+	{ name = "Highcrest Boutiques", kind = "business", village = "Highcrest", p = Vector3.new(1301.5, 14.0, -535.0), h = Vector3.new(1325.0, 20.7, -562.7) },
+}
