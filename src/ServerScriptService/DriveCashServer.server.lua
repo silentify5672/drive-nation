@@ -105,8 +105,14 @@ while true do
 			local speed = flat(root.AssemblyLinearVelocity).Magnitude
 			local moved = st.lastPos and flat(pos - st.lastPos).Magnitude or 0
 			st.lastPos = pos
-			if speed > 200 or moved > math.min(150 * dt + 10, math.max(40, speed * dt * 1.6 + 30)) then
-				moved = 0 -- teleported / respawned: doesn't count
+			-- (27 Nov) fast cars still earn: the distance that counts is capped at 200 studs/s (it used to drop to
+			-- nothing above 200, so a hypercar at full speed earned $0). A jump much bigger than the car's own top speed
+			-- allows is a teleport / respawn and doesn't count.
+			local top = math.max(200, (car:GetAttribute("MaxSpeed") or 200) * 1.3)
+			if speed > top + 40 or moved > math.max(40, top * dt * 1.25 + 30) then
+				moved = 0 -- teleported / respawned / speed hack: doesn't count
+			else
+				moved = math.min(moved, 200 * dt)
 			end
 			if speed >= E.MIN_SPEED and moved > 0 and onRoad(car, pos) then
 				st.idle = 0

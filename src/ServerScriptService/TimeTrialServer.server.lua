@@ -166,7 +166,10 @@ local function finish(player, run, now)
 		end
 	end
 	if loaded then
-		local cash = (old == nil and 2000 or 0) + ((newBest and old ~= nil) and 500 or 0)
+		-- (27 Nov) the $500 for a new best needs a real improvement (at least 2% faster), so shaving off
+		-- hundredths run after run isn't a money farm; the new best time is still saved either way
+		local bigBest = newBest and old ~= nil and time <= old * 0.98
+		local cash = (old == nil and 2000 or 0) + (bigBest and 500 or 0)
 		local reason = old == nil and "First " .. t.name .. " finish" or (newBest and "New best time" or "Time trial")
 		Progression.reward(player, { cash = cash, xp = 30, reason = reason })
 	end

@@ -82,6 +82,17 @@ local state = {} -- [player] = { loaded = bool, dirty = bool, changedAt = clock 
 
 local function key(player) return "u_" .. player.UserId end
 
+-- (27 Nov) session lock: each save carries { id = this server, t = time }. A server only writes a save it
+-- holds, so a player hopping servers can't have their new progress overwritten by the old server's late save.
+-- Leaving releases the lock. A lock older than LOCK_STALE (a crashed server) is taken over.
+local SERVER_ID = game:GetService("HttpService"):GenerateGUID(false)
+local LOCK_STALE = 45
+local LOCK_WAIT_TRIES = 5 -- x 3 s, then take it anyway
+local function lockedByOther(old)
+	return type(old) == "table" and type(old.lock) == "table" and old.lock.id ~= SERVER_ID
+		and type(old.lock.t) == "number" and os.time() - old.lock.t < LOCK_STALE
+end
+
 local function snapshot(player)
 	local d = { v = VERSION }
 	for name, default in FIELDS do
@@ -92,17 +103,27 @@ local function snapshot(player)
 	return d
 end
 
-local function save(player)
+local function save(player, release)
 	local st = state[player]
-	if not st or not st.loaded or not store or st.fresh then return false end
+	if not st or not st.loaded or not store or st.fresh or st.lost then return false end
 	local data = snapshot(player)
-	local ok, err
+	data.lock = (not release) and { id = SERVER_ID, t = os.time() } or nil
+	local ok, err, lost
 	for attempt = 1, 3 do
 		ok, err = pcall(function()
-			store:UpdateAsync(key(player), function() return data end)
+			store:UpdateAsync(key(player), function(old)
+				lost = false
+				if lockedByOther(old) then lost = true return nil end -- another server has this player now
+				return data
+			end)
 		end)
 		if ok then break end
 		task.wait(attempt * 2)
+	end
+	if ok and lost then
+		st.lost = true
+		warn("PlayerDataServer: " .. player.Name .. "'s save is held by another server - not overwriting it")
+		return false
 	end
 	if ok then st.dirty = false else warn("PlayerDataServer: couldn't save " .. player.Name .. ": " .. tostring(err)) end
 	return ok
@@ -123,11 +144,33 @@ local function load(player)
 		return
 	end
 	if not store then return end
+	-- load and take the session lock in one step; if another server still holds it (the player just left it
+	-- and its last save is on the way), wait a few seconds for it to let go, then take it anyway
 	local ok, data
-	for attempt = 1, 3 do
-		ok, data = pcall(function() return store:GetAsync(key(player)) end)
-		if ok then break end
-		task.wait(attempt * 2)
+	local busyTries, failTries = 0, 0
+	while player.Parent do
+		local busy = false
+		ok, data = pcall(function()
+			local before
+			store:UpdateAsync(key(player), function(old)
+				busy = false
+				before = old
+				if busyTries < LOCK_WAIT_TRIES and lockedByOther(old) then busy = true return nil end
+				local new = type(old) == "table" and table.clone(old) or { v = VERSION }
+				new.lock = { id = SERVER_ID, t = os.time() }
+				return new
+			end)
+			return before
+		end)
+		if ok and not busy then break end
+		if ok and busy then
+			busyTries += 1
+			task.wait(3)
+		else
+			failTries += 1
+			if failTries >= 3 then break end
+			task.wait(failTries * 2)
+		end
 	end
 	if not player.Parent then return end
 	if not ok then
@@ -200,7 +243,7 @@ Players.PlayerAdded:Connect(load)
 for _, p in Players:GetPlayers() do task.spawn(load, p) end
 
 Players.PlayerRemoving:Connect(function(player)
-	save(player)
+	save(player, true) -- last save, and let go of the session lock
 	state[player] = nil
 end)
 
@@ -227,7 +270,7 @@ game:BindToClose(function()
 	local pending = 0
 	for _, player in Players:GetPlayers() do
 		pending += 1
-		task.spawn(function() save(player); pending -= 1 end)
+		task.spawn(function() save(player, true); pending -= 1 end)
 	end
 	local t0 = os.clock()
 	while pending > 0 and os.clock() - t0 < 20 do task.wait(0.2) end

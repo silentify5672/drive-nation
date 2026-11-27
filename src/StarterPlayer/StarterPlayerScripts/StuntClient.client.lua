@@ -113,15 +113,24 @@ if spotsFolder then
 	end
 	paint()
 	player:GetAttributeChangedSignal("StuntFound"):Connect(paint)
-	-- a little bob so they catch the eye
-	local t = 0
-	RunService.RenderStepped:Connect(function(dt)
+	-- a little bob so they catch the eye (27 Nov: moves the label, not the part, 20 times a second and only
+	-- when the camera is within 900 studs of a star, so it costs nothing elsewhere on the map)
+	local t, acc = 0, 0
+	local bbs = {}
+	for _, p in holder:GetChildren() do
+		local bb = p:FindFirstChildOfClass("BillboardGui")
+		if bb then table.insert(bbs, { bb = bb, pos = p.Position }) end
+	end
+	RunService.Heartbeat:Connect(function(dt)
 		t += dt
+		acc += dt
+		if acc < 0.05 then return end
+		acc = 0
+		local cam = workspace.CurrentCamera and workspace.CurrentCamera.CFrame.Position
+		if not cam then return end
 		local off = Vector3.new(0, math.sin(t * 2) * 0.8, 0)
-		for _, p in holder:GetChildren() do
-			local base = p:GetAttribute("Base")
-			if not base then base = p.Position p:SetAttribute("Base", base) end
-			p.Position = base + off
+		for _, s in bbs do
+			if (s.pos - cam).Magnitude < 900 then s.bb.StudsOffset = off end
 		end
 	end)
 end

@@ -539,7 +539,7 @@ local function startJob(player, id)
 	local car = drivenCar(player)
 	if not car or car:GetAttribute("InTest") then return end
 	local kind = KINDS[o.kind]
-	local job = { id = id, kind = kind, idx = 1, legStart = os.clock(), legCrashes = 0, earned = 0, car = car, props = {} }
+	local job = { id = id, kind = kind, idx = 1, legStart = os.clock(), legCrashes = 0, earned = 0, car = car, props = {}, legFrom = car.PrimaryPart and car.PrimaryPart.Position }
 	kind.start(player, job, o, car)
 	active[player] = job
 	player:SetAttribute("OnJob", o.kind)
@@ -553,6 +553,12 @@ local function arrive(player, job)
 	local took = os.clock() - job.legStart
 	if job.kind.arrive then job.kind.arrive(player, job, s) end
 	local last = job.idx == #job.stops
+	-- (27 Nov) faster than any car could really get there (straight line from the last stop): a teleport, no pay
+	local legDist = (job.legFrom and s.pos) and Vector3.new(s.pos.X - job.legFrom.X, 0, s.pos.Z - job.legFrom.Z).Magnitude or 0
+	if s.pay and took < legDist / 330 then
+		remote:FireClient(player, "Message", "That one didn't count.")
+		s = { pay = nil }
+	end
 	if s.pay then
 		local onTime = took <= s.est
 		local timeFactor = onTime and (1 + ON_TIME_BONUS) or math.max(LATE_FLOOR, 1 - (took - s.est) / s.est)
@@ -577,6 +583,7 @@ local function arrive(player, job)
 		task.delay(6, function() cleanup(job) end)
 		remote:FireClient(player, "Ended", { reason = "Done", earned = job.earned, done = #job.stops, total = #job.stops, nextText = job.kind.nextText })
 	else
+		job.legFrom = job.stops[job.idx].pos
 		job.idx += 1
 		job.legStart = os.clock()
 		job.legCrashes = 0

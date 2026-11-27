@@ -385,6 +385,13 @@ local function deliver(player, job)
 	local s = job.stops[job.idx]
 	local def = job.def
 	local took = os.clock() - job.legStart
+	-- (27 Nov) faster than any car could really get there (s.dist is the straight line; the road is longer):
+	-- a teleport, so this drop pays nothing
+	if took < s.dist / 330 then
+		remote:FireClient(player, "Message", "That drop didn't count.")
+		if job.idx >= #job.stops then endJob(player, "Cancelled") else job.idx += 1; job.legStart = os.clock(); job.legCrashes = 0; remote:FireClient(player, "Job", jobState(job)) end
+		return
+	end
 	local pay = def.base + s.dist * def.perStud
 	local onTime = took <= s.est
 	local timeFactor = onTime and (1 + ON_TIME_BONUS) or math.max(LATE_FLOOR, 1 - (took - s.est) / s.est)
