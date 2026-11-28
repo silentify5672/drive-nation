@@ -125,8 +125,9 @@ function R.buildGrid()
 	-- (25 Nov, smoother) work in small slices of at most ~3 ms a frame, so building the grid never stutters
 	local slice = os.clock()
 	if roads then
+		local forestDraw = roads:FindFirstChild("Forest")
 		for _, p in roads:GetDescendants() do
-			if p:IsA("BasePart") then
+			if p:IsA("BasePart") and not (forestDraw and p:IsDescendantOf(forestDraw)) then
 				local cf, s = p.CFrame, p.Size
 				local cyl = p:IsA("Part") and p.Shape == Enum.PartType.Cylinder
 				local top = p.Position.Y + (cyl and s.X or s.Y) / 2 * math.abs(cyl and cf.RightVector.Y or cf.UpVector.Y)
@@ -285,7 +286,7 @@ end
 ---------------------------------------------------------------- the route
 local MAX_SPEED = 120
 local GRID_SPEED = 15 -- how fast we reckon you drive on bits without lanes (car parks, back lanes)
-function R.find(from, look, to)
+function R.findTown(from, look, to)
 	look = look and V(look.X, 0, look.Z)
 	look = look and look.Magnitude > 0.01 and look.Unit or nil
 	if not roadY then task.spawn(R.buildGrid) end
@@ -341,7 +342,7 @@ function R.find(from, look, to)
 		local i = e[1]
 		if i == GOAL then reached = true break end
 		steps += 1
-		if steps > 30000 then break end
+		if steps > 150000 then break end -- (28 Nov) was 30000: far mountain spots ran out of steps
 		local ci = cost[i]
 		if goals[i] then
 			local c = ci + goals[i].cost
@@ -389,7 +390,7 @@ function R.find(from, look, to)
 end
 
 -- (round 49) the road point nearest to a spot on the big map (height ignored: the map only knows X and Z)
-function R.snap(p)
+function R.snapTown(p)
 	local cx, cz = math.floor(p.X / CELL), math.floor(p.Z / CELL)
 	for _, maxR in { 60, 160, 400, 1000 } do
 		local best, bd
@@ -404,6 +405,32 @@ function R.snap(p)
 		if best then return POS[best] end
 	end
 	return nil
+end
+
+
+---------------------------------------------------------------- (27 Nov) Timberline Forest
+-- The forest has no AI lanes, so routes there use ForestRoads; the two networks meet where the Forest Link
+-- road joins Main Road (FR.GATE). A trip from town into the forest = town GPS to the gate + forest route on.
+local FR = require(script.Parent:WaitForChild("ForestRoads"))
+local function join(a, b)
+	if not a then return b end
+	if not b then return a end
+	for k = 2, #b do table.insert(a, b[k]) end
+	return a
+end
+function R.find(from, look, to)
+	local fIn, tIn = FR.isForest(from), FR.isForest(to)
+	if not fIn and not tIn then return R.findTown(from, look, to) end
+	if fIn and tIn then return FR.route(from, to) end
+	if tIn then return join(R.findTown(from, look, FR.GATE), FR.route(FR.GATE, to)) end
+	return join(FR.route(from, FR.GATE), R.findTown(FR.GATE, V(1, 0, 0), to))
+end
+function R.snap(p)
+	if FR.isForest(p) then
+		local q = FR.nearestPos(p, 1200)
+		if q then return q end
+	end
+	return R.snapTown(p)
 end
 
 return R

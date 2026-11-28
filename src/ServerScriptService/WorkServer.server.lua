@@ -374,6 +374,10 @@ local COURIER = {
 	{ label = "Gorsedale haul", lic = 3, rate = 0.09, base = 120, xp = 140, drops = 1, villages = { Gorsedale = true, SummitFoot = true } },
 	{ label = "Cliff rush", lic = 4, rate = 0.1, base = 200, xp = 220, drops = 1, villages = { Cliff = true } },
 	{ label = "Mountain triple", lic = 4, rate = 0.1, base = 200, xp = 260, drops = 3, villages = { Gorsedale = true, SummitFoot = true, Cliff = true }, bonus = 300 },
+	-- (28 Nov) Timberline Forest: very far, so big pay (seq = one village per drop, in order; road = about how far, for the job board)
+	{ label = "Hollow Village express", lic = 3, rate = 0.02, base = 122, xp = 200, drops = 1, villages = { Hollow = true }, road = 11400 },
+	{ label = "Highland haul", lic = 4, rate = 0.022, base = 186, xp = 260, drops = 1, villages = { Highland = true }, road = 14200 },
+	{ label = "Forest grand tour", lic = 4, rate = 0.022, base = 50, xp = 360, drops = 3, seq = { { Lakeside = true }, { Logging = true }, { Highland = true } }, bonus = 60, road = 20400 },
 }
 KINDS.CourierHub = {
 	name = "Express Courier", icon = "🚚", sub = "Fast drops on tight timers. Further and higher licence = more pay.",
@@ -383,7 +387,7 @@ KINDS.CourierHub = {
 		for n, c in COURIER do
 			local drops, used = {}, {}
 			for k = 1, c.drops do
-				local a = c.town and randomTown(c.town[1], c.town[2], hub, used) or randomMountain(c.villages)
+				local a = c.town and randomTown(c.town[1], c.town[2], hub, used) or randomMountain(c.seq and c.seq[k] or c.villages)
 				if a then table.insert(drops, a) end
 			end
 			if #drops > 0 then
@@ -525,6 +529,154 @@ KINDS.RescueBase = {
 	doneTitle = "✔ Car fixed!",
 	nextText = "Back to the works yard for another call-out.",
 }
+
+-- 🌲 FOREST + RACEWAY JOBS (28 Nov, creator approved claude/forest-jobs-plan.md) -------------------------
+-- Two new job bays: Ranger Station Post (ranger car park, forest) and Raceway Paddock (in front of Race Control).
+-- Each job is a list of steps:
+--   pool = { Village = true }  a drop spot from ServerStorage.ForestAddresses (name = only spots whose name has this text)
+--   town = true                a house in town          at = "Scrapyard" / "Parcels" / "Supermarket"  a fixed place
+--   pickup = true              collect something first: no pay there, the next drop pays for the whole drive
+--   order = "lap"              (marshal run) the posts in lap order, starting after the pit exit
+-- Pay at a drop = base + road studs driven since the last paid stop x rate (x5 like all pay), +25% if on time.
+-- road = about how far the whole job drives (only for the job board's minimum pay).
+local FOREST_JOBS = {
+	RangerPost = {
+		{ label = "Campsite supplies", icon = "🏕️", lic = 0, base = 14, rate = 0.013, xp = 30, road = 2030, steps = { { pool = { GateCamp = true } } } },
+		{ label = "Lakeside parcel", icon = "📦", lic = 1, base = 29, rate = 0.016, xp = 60, road = 3800, steps = { { pool = { Lakeside = true } } } },
+		{ label = "Lakeside round", icon = "📮", lic = 1, base = 14, rate = 0.016, xp = 80, road = 4400, bonus = 15,
+			steps = { { pool = { Lakeside = true } }, { pool = { Lakeside = true } }, { pool = { Lakeside = true } } } },
+		{ label = "Mill and picnic run", icon = "🧺", lic = 1, base = 17, rate = 0.016, xp = 90, road = 6700, steps = { { pool = { Mill = true } }, { pool = { Picnic = true } } } },
+		{ label = "Logging camp run", icon = "🪵", lic = 2, base = 27, rate = 0.018, xp = 110, road = 5350, steps = { { pool = { Logging = true } }, { pool = { Logging = true } } } },
+		{ label = "Hollow Village drop", icon = "🏚️", lic = 2, base = 60, rate = 0.018, xp = 130, road = 6500, steps = { { pool = { Hollow = true }, name = "Church" } } },
+		{ label = "Mine and quarry haul", icon = "⛏️", lic = 3, base = 54, rate = 0.02, xp = 170, road = 8800, steps = { { pool = { Mine = true } }, { pool = { Quarry = true } } } },
+		{ label = "Highland express", icon = "⛺", lic = 4, base = 113, rate = 0.022, xp = 220, road = 9550, tip = true, fast = true, steps = { { pool = { Highland = true } } } },
+		{ label = "Town post", icon = "✉️", lic = 1, base = 24, rate = 0.016, xp = 70, road = 5500, steps = { { town = true } } },
+		{ label = "Lakeside crafts", icon = "🎨", lic = 2, base = 54, rate = 0.018, xp = 160, road = 13450,
+			steps = { { pool = { Lakeside = true }, name = "General Store", pickup = true, what = "crafts" }, { town = true } } },
+		{ label = "Ore samples", icon = "🪨", lic = 3, base = 120, rate = 0.02, xp = 260, road = 22600,
+			steps = { { pool = { Mine = true }, name = "Ore Bin", pickup = true, what = "ore samples" }, { at = "Scrapyard" } } },
+	},
+	RacewayPaddock = {
+		{ label = "Pit parts run", icon = "🔩", lic = 0, base = 3, rate = 0.01, xp = 25, road = 1000,
+			steps = { { pool = { RacewayGarage = true } }, { pool = { RacewayGarage = true } }, { pool = { RacewayGarage = true } } } },
+		{ label = "Marshal flag run", icon = "🚩", lic = 1, base = 4, rate = 0.008, xp = 60, road = 5000, order = "lap",
+			steps = { { pool = { RacewayMarshal = true } }, { pool = { RacewayMarshal = true } }, { pool = { RacewayMarshal = true } }, { pool = { RacewayMarshal = true } } } },
+		{ label = "Rustvale spares", icon = "⚙️", lic = 1, base = 14, rate = 0.006, xp = 70, road = 8900,
+			steps = { { at = "Scrapyard", pickup = true, what = "spare parts" }, { pool = { RacewayGarage = true } } } },
+		{ label = "Tyre run", icon = "🛞", lic = 1, base = 46, rate = 0.0094, xp = 80, road = 8550,
+			steps = { { at = "Parcels", pickup = true, what = "tyres" }, { pool = { RacewayGarage = true } } } },
+		{ label = "Race day catering", icon = "🍱", lic = 2, base = 37, rate = 0.0097, xp = 110, road = 11900, tip = true,
+			steps = { { at = "Supermarket", pickup = true, what = "food" }, { pool = { RacewayTruck = true } } } },
+	},
+}
+local LAP, PIT_OUT = 6763, 1300 -- raceway lap length and where the pit lane comes out (studs round the lap)
+local FIXED_NAMES = { Parcels = "Parcel Depot", Supermarket = "Click & Collect" }
+local function fixedPlace(at)
+	if at == "Scrapyard" then
+		for _, a in mountain do if a.village == "Scrapyard" then return a end end
+		return nil
+	end
+	local jobs = workspace:FindFirstChild("Jobs")
+	for _, z in jobs and jobs:GetChildren() or {} do
+		if z:IsA("BasePart") and z:GetAttribute("Depot") == at then
+			local p = Vector3.new(z.Position.X, z.Position.Y - z.Size.Y / 2 + 1, z.Position.Z)
+			return { pos = p, home = p, name = FIXED_NAMES[at] or at }
+		end
+	end
+end
+local function pickPlace(step, from, used)
+	if step.at then return fixedPlace(step.at) end
+	if step.town then
+		for _ = 1, 20 do
+			local a = randomTown(300, 99999, from)
+			if a and not used[a] then return a end
+		end
+		return nil
+	end
+	local c = {}
+	for _, a in mountain do
+		if step.pool[a.village] and not used[a] and (not step.name or a.name:find(step.name, 1, true)) then table.insert(c, a) end
+	end
+	return #c > 0 and c[math.random(1, #c)] or nil
+end
+local function forestKind(depot, name, icon, sub, doneTitle, nextText)
+	KINDS[depot] = {
+		name = name, icon = icon, sub = sub, doneTitle = doneTitle, nextText = nextText,
+		makeOffers = function(player, zone)
+			local base = zone.Position
+			local list, order = {}, {}
+			for n, j in FOREST_JOBS[depot] do
+				local picks, used = {}, {}
+				for _, st in j.steps do
+					local a = pickPlace(st, base, used)
+					if not a then picks = nil break end
+					used[a] = true
+					table.insert(picks, { a = a, step = st })
+				end
+				if picks and j.order == "lap" then
+					table.sort(picks, function(x, y) return ((x.a.s or 0) - PIT_OUT) % LAP < ((y.a.s or 0) - PIT_OUT) % LAP end)
+				end
+				if picks then
+					local legs, pays, cur, acc, total, sum = {}, {}, base, 0, 0, 0
+					for k, pk in picks do
+						local r = roadDistance(cur, pk.a.pos)
+						legs[k] = r
+						total += r
+						acc += r
+						cur = pk.a.pos
+						if not pk.step.pickup then
+							pays[k] = j.base + acc * j.rate
+							sum += pays[k]
+							acc = 0
+						end
+					end
+					local drops = 0
+					for _, pk in picks do if not pk.step.pickup then drops += 1 end end
+					local id = depot .. n
+					list[id] = { kind = depot, def = j, picks = picks, legs = legs, pays = pays, lic = j.lic, drops = drops }
+					local first = picks[1].a.name
+					local desc = km(total) .. " · " .. (picks[1].step.pickup and ("pick up at " .. first) or ("to " .. first))
+					if #picks > 1 then desc ..= " + " .. (#picks - 1) .. " more" end
+					local bonus = j.bonus or 0
+					table.insert(order, { id = id, name = j.label, icon = j.icon, stops = drops, desc = desc,
+						pay = money(sum + bonus) .. "-" .. money(sum * (1 + ON_TIME_BONUS) + bonus), need = j.lic, locked = licLevel(player) < j.lic })
+				end
+				task.wait()
+			end
+			return list, order
+		end,
+		start = function(player, job, o, car)
+			local j = o.def
+			job.name = j.label
+			job.icon = j.icon
+			job.roundBonus = j.bonus
+			local p1 = o.picks[1]
+			job.startText = p1.step.pickup and ("Pick up the " .. (p1.step.what or "load") .. " at " .. p1.a.name .. ". Follow the gold light.")
+				or ((o.drops > 1 and (o.drops .. " drops. First: ") or "Take it to ") .. p1.a.name .. ". Follow the gold light.")
+			job.stops = {}
+			local carrying
+			for k, pk in o.picks do
+				local r = o.legs[k]
+				local forest = pk.a.village ~= nil
+				local speed = (j.fast and 20) or (forest and 17) or 15
+				local est = math.floor(r / speed + 30)
+				if pk.step.pickup then
+					carrying = pk.step.what or "load"
+					table.insert(job.stops, { pos = pk.a.pos, home = pk.a.home, label = "Pick up " .. carrying .. " · " .. pk.a.name, icon = "📦",
+						hint = "stop to load up", est = est, hold = 2, pickup = true })
+				else
+					local text
+					if carrying then text = "Loaded! Take the " .. carrying .. " to " .. pk.a.name .. "." carrying = nil
+					elseif k > 1 then text = "Next: " .. pk.a.name end
+					table.insert(job.stops, { pos = pk.a.pos, home = pk.a.home, label = pk.a.name, icon = j.icon, hint = "stop here",
+						est = est, hold = 1, pay = o.pays[k], xp = j.xp / o.drops + r / 80, tip = j.tip, text = text })
+				end
+			end
+		end,
+	}
+end
+forestKind("RangerPost", "Ranger Station Post", "📮", "Forest deliveries. The further the village, the more it pays.", "✔ Delivered!", "Head back to the Ranger Station for another job.")
+forestKind("RacewayPaddock", "Raceway Paddock", "🏁", "Pit, marshal and race-day runs round the raceway.", "✔ Job done!", "Back to the paddock for another job.")
 
 ---------------------------------------------------------------- start / finish
 local function startJob(player, id)
@@ -712,6 +864,8 @@ do
 	E.scaleJobs(COURIER, { "base", "rate", "bonus" })
 	E.scaleJobs(RESCUE, { "base", "rate" })
 	E.scaleJobs(FOOT, { "each", "bonus" })
+	E.scaleJobs(FOREST_JOBS.RangerPost, { "base", "rate", "bonus" })
+	E.scaleJobs(FOREST_JOBS.RacewayPaddock, { "base", "rate", "bonus" })
 end
 local footJobs = {} -- [player] = { def, items = { part }, got, t0 }
 local function litterBit(pos)
@@ -937,12 +1091,23 @@ do
 			end
 		end
 		for i, c in COURIER do
-			local road = c.town and c.town[1] * 1.3 or 1800
-			add("CourierHub", "Courier" .. i, "Courier: " .. c.label, "🚚", c.lic, (c.base + road * c.rate) * c.drops * FLOOR, "Fast drops on a tight timer.")
+			local road = c.town and c.town[1] * 1.3 or c.road or 1800
+			-- (c.road = the whole trip, so it is not multiplied by the number of drops)
+			local minPay = c.road and (c.base * c.drops + c.road * c.rate) * FLOOR or (c.base + road * c.rate) * c.drops * FLOOR
+			add("CourierHub", "Courier" .. i, "Courier: " .. c.label, "🚚", c.lic, minPay, "Fast drops on a tight timer.")
 		end
 		for i, c in RESCUE do
 			local road = c.town and c.town[1] * 1.3 or 1800
 			add("RescueBase", "Rescue" .. i, "Rescue: " .. c.label, "🔧", c.lic, (c.base + road * c.rate) * FLOOR, "Drive to the broken-down car and fix it.")
+		end
+		-- (28 Nov) Ranger Station Post + Raceway Paddock
+		for depot, jl in FOREST_JOBS do
+			for i, j in jl do
+				local drops = 0
+				for _, st in j.steps do if not st.pickup then drops += 1 end end
+				add(depot, "F" .. depot .. i, j.label, j.icon, j.lic, (j.base * drops + j.road * j.rate) * FLOOR,
+					depot == "RacewayPaddock" and "A job round the raceway." or (j.steps[1].pickup and "Pick up, then deliver." or "Deliveries round the forest."))
+			end
 		end
 		for _, f in FOOT do
 			table.insert(list, { id = "W_" .. f.key, name = f.name, icon = f.icon, where = "High Street notice boards", pos = f.at, lic = 0,

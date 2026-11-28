@@ -119,6 +119,17 @@ local DEPOT_NAMES = { Parcels = "Parcel Depot", Supermarket = "Click & Collect",
 local DEPOT_ICONS = { Parcels = "📦", Supermarket = "🛒", Newsagent = "📰", Florist = "💐", Pharmacy = "💊", AshfellPost = "📮", GorsedalePost = "📮" }
 local MOUNTAIN_AREAS = { Ashfell = true, Gorsedale = true, SummitFoot = true } -- (their homes come from DeliveryExtras)
 -- round 50: all pay x5 (see CarSystem.Economy)
+-- (28 Nov) town to Timberline Forest (creator approved claude/forest-jobs-plan.md). The forest is far, so these pay a lot;
+-- the rate per stud is lower than in town because the drives are 5-9 km. minD = about the real road distance (job board).
+JOBS.ForestParcel = { name = "Forest parcel", icon = "🌲", depot = "Parcels", stops = 1, minD = 4950, base = 40, perStud = 0.016, xp = 90, lic = 1,
+	pool = { RangerStation = true }, desc = "1 parcel to the Ranger Station in Timberline Forest." }
+JOBS.LakesideDelivery = { name = "Lakeside delivery", icon = "🛶", depot = "Parcels", stops = 1, minD = 8500, base = 60, perStud = 0.0185, xp = 150, lic = 2,
+	pool = { Lakeside = true }, desc = "1 parcel to Lakeside Village, deep in the forest." }
+JOBS.CampsiteGroceries = { name = "Campsite groceries", icon = "🧺", depot = "Supermarket", stops = 1, minD = 7900, base = 35, perStud = 0.0125, xp = 110, lic = 1,
+	tip = { 15, 40 }, pool = { GateCamp = true }, desc = "Food for Gateway Campsite. Tip if it's on time." }
+table.insert(DEPOT_JOBS.Parcels, "ForestParcel")
+table.insert(DEPOT_JOBS.Parcels, "LakesideDelivery")
+table.insert(DEPOT_JOBS.Supermarket, "CampsiteGroceries")
 require(game.ReplicatedStorage.CarSystem.Economy).scaleJobs(JOBS, { "base", "perStud", "roundBonus", "tip" })
 
 local ON_TIME_BONUS, LATE_FLOOR, CRASH_CUT, CRASH_FLOOR = 0.25, 0.6, 0.15, 0.4
@@ -240,6 +251,16 @@ local function loadMountainAddresses()
 			n += 1
 		end
 		print("DeliveryServer: " .. n .. " Rustvale addresses")
+	end
+	-- (28 Nov) forest villages, raceway garages / marshal posts / team trucks, Rustvale scrapyard (ForestAddresses)
+	local fa = game.ServerStorage:FindFirstChild("ForestAddresses")
+	if fa then
+		local n = 0
+		for _, e in require(fa) do
+			table.insert(mountainAddrs, { pos = e.p, home = e.h, name = e.name, kind = e.kind, village = e.village, s = e.s })
+			n += 1
+		end
+		print("DeliveryServer: " .. n .. " forest + raceway addresses")
 	end
 end
 
@@ -594,6 +615,16 @@ task.spawn(function()
 	-- pay ranges for the mountain jobs, from the real road distances (shown on the job board)
 	while not Route.find do task.wait(1) end
 	task.wait(5) -- (road grid)
+	-- (28 Nov) the town road grid can take longer than that to build: wait until a town route works, so the forest
+	-- jobs (town + forest road) don't show a pay range from the forest part only
+	do
+		local from, to = Vector3.new(240, 1.2, -547), Vector3.new(-7, 0.3, -1405)
+		for _ = 1, 60 do
+			local ok, pts = pcall(Route.findTown, from, nil, to)
+			if ok and pts then break end
+			task.wait(1)
+		end
+	end
 	local cache = {}
 	for id, d in JOBS do
 		if d.pool then

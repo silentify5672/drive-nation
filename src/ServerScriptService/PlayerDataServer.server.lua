@@ -61,6 +61,8 @@ local FIELDS = {
 	StuntDay = 0, -- (25 Nov) the day (os.time() // 86400) StuntCash belongs to
 	StuntCash = 0, -- (25 Nov) cash from jumps that day (daily cap, StuntServer)
 	StuntFound = "", -- (26 Nov) stunt jumps found, e.g. ",01,04," (ReplicatedStorage.StuntSpots, StuntServer)
+	ForestFound = "", -- (27 Nov) Timberline Forest hidden spots found, e.g. ",HiddenCave,MillWheel," (ForestFindsServer)
+	ForestAllPaid = false, -- (27 Nov) the bonus for finding every forest spot has been paid
 
 }
 

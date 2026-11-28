@@ -16,9 +16,11 @@ This repo holds the game's code (the Luau scripts). The map, cars and buildings 
   - People walk the pavements and use zebra and light crossings.
 - **Jobs.**
   - With a car: deliveries, taxi fares, courier runs and roadside rescue.
+  - Forest jobs from the Ranger Station Post: supply runs to the campsite, Lakeside Village, the logging camp, the mine and Highland Camp, plus pick-up jobs (crafts to town, ore samples to the Rustvale scrapyard). The far villages pay the most.
+  - Raceway jobs from the paddock: pit parts runs through the garages, a marshal flag run round the lap, tyre, spares and catering pick-ups.
   - On foot: litter picking and leaflet rounds.
   - Pay depends on the real road distance.
-  - A job board shows 48 job types, locked by licence.
+  - A job board shows about 70 job types, locked by licence.
 - **Economy.**
   - Money comes from jobs, driving (paid per km, with a long-drive bonus), parking challenges and time trials.
   - The dealership has 54+ cars. You pay at a cashier, and you can take one free test drive a day.
@@ -28,6 +30,12 @@ This repo holds the game's code (the Luau scripts). The map, cars and buildings 
   - A mega ramp, gap and rooftop jumps, and hidden stunt jumps to find.
   - Shared air physics: the faster you take off, the longer you float, and cars land on their wheels.
   - A biggest-jump leaderboard.
+- **Timberline Forest.** A huge forest park reached by a bridge over the highway.
+  - Lakes, rivers, about 23,000 trees, paved and dirt roads, and 7 trails.
+  - Villages and landmarks: a ranger station, a ruined village with a church, a lakeside cabin village, a logging camp with a timber railway, an old mine and flooded quarry, a canyon with a waterfall and a cave behind it, a mud bog, an old mill and lookout towers.
+  - 15 hidden spots to find, detail scenes and still wildlife.
+  - The forest has its own GPS road network, joined to the town GPS.
+- **Drive Nation Raceway.** A 6,700-stud circuit with kerbs, gravel traps, a pit lane, 16 drive-through garages, grandstands, Race Control, and a paddock with team trucks. The infield has a drift pad, a drag strip and a karting track. Circuit Road links it to Rustvale. That end of the road has a lane of food shops, a petrol station and a tyre garage.
 - **Progression.** XP and levels, 74 badges, daily rewards with a 7-day streak, daily and weekly challenges, leaderboards, playtime gifts and redeem codes.
 - **New-player flow.** A calm first minute: pick a free car, get a guided first delivery, and see the rest of the HUD bit by bit.
 - **Performance mode.** For weak phones, it hides small details far away and lowers effects. It switches on by itself if the frame rate is low.
@@ -49,12 +57,14 @@ tools/                   Studio build and check tools used to make the world
 
 `tools/` holds the in-Studio builders and checkers used to make the world. They aren't run by the game itself. They include:
 - road and highway builders, terrain and mountain roads
+- the forest generator (land, water, roads, trees), the forest landmarks and the raceway builders
 - house and district kits
 - the lane-map builder
 - map checks, a flicker (z-fighting) fixer, a ramp test rig, a tuning dyno, and more
 
 **Not included:**
 - the generated lane-map data (about 1.2 MB of numbers, rebuilt by `tools/RoadGraphBuilder`)
+- the generated forest road data (`Traffic.ForestRoads` Data / Edges / Extra, made by `tools/ForestGen` and the raceway tools)
 - old backups
 - the redeem codes list
 

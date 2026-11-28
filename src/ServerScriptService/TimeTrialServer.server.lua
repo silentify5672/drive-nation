@@ -5,6 +5,8 @@
 --     see-through on your screen only. Everyone else sees and hits them as normal.
 --   * Best times are saved on the player (BestTimes, JSON) and in an OrderedDataStore per trial for the boards.
 --   * Rewards: first ever finish of a trial $2,000; a new personal best $500; every finish 30 XP.
+--   * (27 Nov) Timberline Forest trials: a route may set cpRadius (smaller checkpoints, e.g. the mud bog) and
+--     loop = true (the finish is back at the start arch); after a finish the same trial can't restart for 8 s.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -45,6 +47,7 @@ end
 
 local runs = {} -- [player] = { t, startT, cp, lastCp, car, groups = {[part] = oldGroup} }
 local lastS = {} -- [player] = { [trialId] = signed distance past the start line last frame }
+local recent = {} -- [player] = { id = trial id, at = os.clock() } of the last finish (loop trials end at their start)
 
 local function fmt(sec)
 	return string.format("%d:%05.2f", sec // 60, sec % 60)
@@ -139,6 +142,7 @@ end)
 local function finish(player, run, now)
 	local t = run.t
 	local time = now - run.startT
+	recent[player] = { id = t.id, at = now }
 	-- too fast to be real (teleporting etc.): don't count it
 	if time < t.len / 400 then
 		endRun(player, "Fail", { reason = "That run didn't count" })
@@ -205,7 +209,7 @@ RunService.Heartbeat:Connect(function()
 				run = nil
 			else
 				local target = run.t.cps[run.cp]
-				if (seat.Position - target).Magnitude < CP_RADIUS then
+				if (seat.Position - target).Magnitude < (run.t.cpRadius or CP_RADIUS) then
 					run.cp += 1
 					run.lastCp = now
 					if run.cp > #run.t.cps then
@@ -229,7 +233,8 @@ RunService.Heartbeat:Connect(function()
 					local prev = ls[t.id]
 					ls[t.id] = s
 					if prev and prev < 0 and s >= 0 and prev > -40 and math.abs(rel:Dot(t.right)) < GATE_HALF and math.abs(rel.Y) < 15
-						and seat.AssemblyLinearVelocity:Dot(t.startDir) > 2 then
+						and seat.AssemblyLinearVelocity:Dot(t.startDir) > 2
+						and not (recent[player] and recent[player].id == t.id and now - recent[player].at < 8) then
 						if runs[player] then endRun(player, "Restart", nil) end
 						-- start time: the moment the line was crossed (between the two frames)
 						local dt = math.max(1 / 240, now - (ls._t or now))
@@ -259,4 +264,5 @@ Players.PlayerRemoving:Connect(function(player)
 	local run = runs[player]
 	if run then ghostOff(run); runs[player] = nil end
 	lastS[player] = nil
+	recent[player] = nil
 end)

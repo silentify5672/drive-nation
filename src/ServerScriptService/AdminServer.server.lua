@@ -102,10 +102,10 @@ local SPOTS = {
 	SpawnPlaza = CFrame.lookAt(V(700, 5, -1206), V(700, 5, -1240)), -- (26 Nov) bigger plaza, spawn faces the showroom
 	DrivingCentre = CFrame.lookAt(V(24, 4, -1640), V(40, 4, -1640)),
 	TestBays = CFrame.lookAt(V(80, 4, -1525), V(80, 4, -1550)),
-	TownCentre = CFrame.lookAt(V(-30, 5, -160), V(0, 5, -160)),
+	TownCentre = CFrame.lookAt(V(-7, 5, -162), V(-7, 5, -176)), -- (28 Nov) moved onto the road (was inside the office podium)
 	Supermarket = CFrame.lookAt(V(-110, 4, -30), V(-110, 4, -60)),
-	Highway = CFrame.lookAt(V(300, 22, -716), V(320, 22, -716)),
-	MeadowGreen = CFrame.lookAt(V(30, 5, 250), V(46, 5, 288)), -- (the old start car park is now Meadow Green)
+	Highway = CFrame.lookAt(V(-102, -9, -928), V(-132, -9, -928)), -- (28 Nov) the old spot was empty ground; now the highway in the town cutting
+	MeadowGreen = CFrame.lookAt(V(7, 5, 253), V(7, 5, 223)), -- (28 Nov) moved off the lay-by sign -- (the old start car park is now Meadow Green)
 	HawthornEstate = CFrame.lookAt(V(-616, 5, 256), V(-590, 5, 256)),
 	WillowbrookEstate = CFrame.lookAt(V(500, 5, 264), V(530, 5, 262)),
 	SwallowEstate = CFrame.lookAt(V(752, 5, -545), V(752, 5, -575)),
@@ -116,8 +116,10 @@ local SPOTS = {
 	NorthLoop = CFrame.lookAt(V(393, 5, -4963), V(421, 5, -4952)),
 	SouthLoop = CFrame.lookAt(V(-1391, 5, 4161), V(-1367, 5, 4178)),
 	RingRoadJ2 = CFrame.lookAt(V(2118, 5, 97), V(2124, 5, 126)),
+	Raceway = CFrame.lookAt(V(-300, 4, -2760), V(-270, 4, -2760)), -- (28 Nov) on the raceway grid
+	Forest = CFrame.lookAt(V(-2048, 4.5, -3386), V(-2048, 4.5, -3416)), -- (28 Nov) ranger car park
 }
-local SPOT_ORDER = { "SpawnPlaza", "DrivingCentre", "TestBays", "TownCentre", "Supermarket", "Highway", "MeadowGreen", "HawthornEstate", "WillowbrookEstate", "SwallowEstate", "NorthWestEstate", "RingRoadJ1", "NorthLoop", "SouthLoop", "RingRoadJ2" }
+local SPOT_ORDER = { "SpawnPlaza", "DrivingCentre", "TestBays", "TownCentre", "Supermarket", "Highway", "MeadowGreen", "HawthornEstate", "WillowbrookEstate", "SwallowEstate", "NorthWestEstate", "RingRoadJ1", "NorthLoop", "SouthLoop", "RingRoadJ2", "Raceway", "Forest" }
 SPOTS.CarTrial = nil -- (20 Nov: the old car trial spot is gone from the list)
 
 -- (20 Nov, creator: "update the places I can teleport to") every place on the big map (ReplicatedStorage.MapPlaces)

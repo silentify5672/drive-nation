@@ -104,11 +104,12 @@ local ringFolder = Instance.new("Folder")
 ringFolder.Name = "TimeTrialRings"
 ringFolder.Parent = workspace
 
-local function makeRing(pos, dir, isFinish)
+local function makeRing(pos, dir, isFinish, size)
 	local p = Instance.new("Part")
 	p.Shape = Enum.PartType.Cylinder
-	p.Size = Vector3.new(0.6, 34, 34)
-	p.CFrame = CFrame.lookAt(pos + Vector3.new(0, 12, 0), pos + Vector3.new(0, 12, 0) + dir) * CFrame.Angles(0, math.rad(90), 0)
+	size = size or 34
+	p.Size = Vector3.new(0.6, size, size)
+	p.CFrame = CFrame.lookAt(pos + Vector3.new(0, size * 0.35, 0), pos + Vector3.new(0, size * 0.35, 0) + dir) * CFrame.Angles(0, math.rad(90), 0)
 	p.Anchored = true
 	p.CanCollide = false
 	p.CanQuery = false
@@ -137,7 +138,7 @@ local function drawRings()
 	if not active then return end
 	local t = active.t
 	for i = active.cp, math.min(active.cp + 1, #t.cps) do
-		local r = makeRing(t.cps[i], cpDir(t, i), i == #t.cps)
+		local r = makeRing(t.cps[i], cpDir(t, i), i == #t.cps, t.cpRadius and math.min(34, t.cpRadius * 1.5) or nil)
 		if i > active.cp then r.Transparency = 0.9 end
 	end
 end
