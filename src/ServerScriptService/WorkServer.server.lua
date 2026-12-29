@@ -132,18 +132,23 @@ local function makeFigure(cf, seated, label, waving)
 end
 
 -- the ground under a point: the first big flat surface (skips trees, people, small props)
-local function groundY(p)
+-- maxY (optional): anything higher than this is a roof / porch / canopy, not the ground (3 Dec, creator: "the
+-- leaflet jobs are on the roof")
+local function groundY(p, maxY)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	local skip = {}
 	local from = V(p.X, p.Y + 30, p.Z)
-	for _ = 1, 8 do
+	for _ = 1, 12 do
 		params.FilterDescendantsInstances = skip
 		local h = workspace:Raycast(from, V(0, -80, 0), params)
 		if not h then return p.Y end
 		local inst = h.Instance
-		local big = inst:IsA("Terrain") or (inst.Size.X >= 6 and inst.Size.Z >= 6 and h.Normal.Y > 0.9 and inst.CanCollide)
-		if big then return h.Position.Y end
+		-- (with maxY: pavements and garden paths count too, they're narrower than 6)
+		local minSize = maxY and 2 or 6
+		local big = inst:IsA("Terrain") or (inst.Size.X >= minSize and inst.Size.Z >= minSize and h.Normal.Y > 0.9 and inst.CanCollide)
+		if big and (not maxY or h.Position.Y <= maxY or inst:IsA("Terrain")) then return h.Position.Y end
+		if inst:IsA("Terrain") then return p.Y end
 		table.insert(skip, inst)
 	end
 	return p.Y
@@ -940,12 +945,27 @@ local function startFoot(player, def)
 			local i = math.random(1, #c)
 			local a = table.remove(c, i)
 			-- a glowing spot on the path, between the kerb and the house
-			local p = a.pos + (flat(a.home - a.pos)).Unit * math.min(14, flat(a.home - a.pos).Magnitude * 0.6)
-			local y = groundY(p)
+			-- (3 Dec) walk from the kerb towards the house and stop just in front of the first wall / gate / hedge,
+			-- so the spot is outside at the doorstep (before, houses close to the street got it inside, on the roof)
+			local dir = flat(a.home - a.pos)
+			local want = math.min(14, dir.Magnitude * 0.6)
+			dir = dir.Magnitude > 0.1 and dir.Unit or V(1, 0, 0)
+			local wallRp = RaycastParams.new()
+			wallRp.FilterType = Enum.RaycastFilterType.Exclude
+			local skipList = {}
+			for _, pl in Players:GetPlayers() do if pl.Character then table.insert(skipList, pl.Character) end end
+			wallRp.FilterDescendantsInstances = skipList
+			local wall = workspace:Raycast(a.pos + V(0, 3, 0), dir * want, wallRp)
+			local dist = want
+			if wall then dist = math.max(2, (flat(wall.Position - a.pos)).Magnitude - 2) end
+			local p = a.pos + dir * dist
+			local y = groundY(p, a.pos.Y + 5) -- (at street level, never on a porch roof)
+			-- (a thin grass strip by the wall is lower than the pavement and hid the spot: use the higher of the two)
+			y = math.max(y, groundY(a.pos + dir * math.max(1, dist - 2.5), a.pos.Y + 5))
 			local s = Instance.new("Part")
 			s.Name = "LeafletSpot"
 			s.Shape = Enum.PartType.Cylinder
-			s.Size = V(0.2, 5, 5)
+			s.Size = V(0.2, 4, 4) -- (was 5: a little smaller so it fits on the pavement by the door)
 			s.CFrame = CFrame.new(p.X, y + 0.1, p.Z) * CFrame.Angles(0, 0, math.rad(90))
 			s.Material = Enum.Material.Neon
 			s.Color = Color3.fromRGB(255, 220, 80)

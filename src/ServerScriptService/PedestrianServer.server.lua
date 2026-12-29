@@ -412,6 +412,10 @@ checkHits = function(cars)
 	for _, m in CollectionService:GetTagged("Car") do
 		if m:IsDescendantOf(workspace) and m.PrimaryPart and not m:GetAttribute("AITraffic") then table.insert(playerCars, m) end
 	end
+	-- (4 Dec) and players' bikes
+	for _, m in CollectionService:GetTagged("Bike") do
+		if m:IsDescendantOf(workspace) and m.PrimaryPart then table.insert(playerCars, m) end
+	end
 	if #playerCars == 0 then return end
 	for k = #peds, 1, -1 do
 		local ped = peds[k]

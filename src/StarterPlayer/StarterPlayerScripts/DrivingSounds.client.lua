@@ -117,7 +117,8 @@ RunService.RenderStepped:Connect(function(dt)
 		local vel = ch.AssemblyLinearVelocity
 		local flatV = Vector3.new(vel.X, 0, vel.Z)
 		local speed = flatV.Magnitude
-		local look = ch.CFrame.LookVector
+		-- bikes are built facing along X (their LookVector points out to the side)
+		local look = car:GetAttribute("BikeId") and ch.CFrame.XVector or ch.CFrame.LookVector
 		local fwd = Vector3.new(look.X, 0, look.Z)
 		fwd = fwd.Magnitude > 0.1 and fwd.Unit or Vector3.new(0, 0, -1)
 		local right = Vector3.new(-fwd.Z, 0, fwd.X)

@@ -21,7 +21,7 @@ local PURPLE = Color3.fromRGB(120, 60, 200)
 local gui = Instance.new("ScreenGui")
 gui.Name = "JobBoard"
 gui.ResetOnSpawn = false
-gui.DisplayOrder = 7
+gui.DisplayOrder = 5 -- (2 Dec) same layer as the other side buttons, so open panels (garage, My Cars...) cover it
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local function corner(p, r) local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 10); c.Parent = p end

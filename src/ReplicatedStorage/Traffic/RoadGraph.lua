@@ -5,7 +5,7 @@
 --   kind[i] = "ring" (roundabout), "junction"/"enter"/"exit" (turn paths), "uturn" (turning circle), or nil
 local folder = script.Parent
 local raw = {}
-for c = 1, 13 do
+for c = 1, 15 do
 	for _, v in require(folder:WaitForChild("RoadGraph_P" .. c)) do table.insert(raw, v) end
 end
 local pos = {}

@@ -112,6 +112,15 @@ local function isRoadPiece(p)
 	if not p:IsA("Part") or p.Shape ~= Enum.PartType.Block then return false end
 	if not (p.Name == "Surface" or p.Name:match("^Segment_") or p.Name:match("^Seg_")) then return false end
 	if p:GetAttribute("NoAI") then return false end -- private roads (e.g. the Glass Crown's drive above its estate gate)
+	-- (28 Nov) roads kept out of the AI map: a NoLanes attribute on any folder / model above the piece
+	--  (Circuit Road, the Forest Link, Rustvale's roads); a piece with KeepLanes stays in (the Forest Link stub by GATE)
+	if not p:GetAttribute("KeepLanes") then
+		local a = p.Parent
+		while a and a ~= Roads do
+			if a:GetAttribute("NoLanes") then return false end
+			a = a.Parent
+		end
+	end
 	if p:IsDescendantOf(Roads.DrivingCentre) or p:IsDescendantOf(Roads.Highway) or p:IsDescendantOf(Roads.CarParks) then return false end
 	if underAncestorNamed(p, "^Junction") or underAncestorNamed(p, "^Roundabout") or underAncestorNamed(p, "^SlipLink") then return false end
 	if p.CFrame.UpVector.Y < 0.95 or p.Size.X < 18 or p.Size.X > 60 then return false end

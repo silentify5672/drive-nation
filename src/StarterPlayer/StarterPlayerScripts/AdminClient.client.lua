@@ -128,8 +128,8 @@ function build.Players()
 	btn(r, "Give ALL car licences", C.green, function() run("All licences > " .. tname, "Grant", tname, "ALL") end)
 	btn(r, "Remove all licences", C.red, function() ask("Remove ALL licences from " .. tname .. "?", function() run("", "Clear", tname, nil, false) end) end)
 	for _, t in data.tests do btn(r, "Give " .. t.name, nil, function() run("Give " .. t.name .. " > " .. tname, "Grant", tname, t.id) end) end
-	-- (20 Nov, creator) money, XP and cars - owner only
-	if data.isOwner and info then
+	-- (20 Nov, creator) money, XP and cars - (29 Nov) the owner and every admin
+	if (data.isOwner or data.full) and info then
 		header("MONEY FOR " .. string.upper(tname) .. "   (now " .. cash(info.money) .. ")")
 		local box = input("Amount, e.g. 50000", amountText)
 		box:GetPropertyChangedSignal("Text"):Connect(function() amountText = box.Text end)
@@ -168,6 +168,24 @@ function build.Players()
 			end)
 		end
 	end
+	-- (4 Dec) bikes: admins can ride every bike; give one to a player here
+	if info and data.bikes and #data.bikes > 0 then
+		local ob = {}
+		for id in string.gmatch(info.ownedBikes or "", "[^,]+") do ob[id] = true end
+		header("BIKES FOR " .. string.upper(tname))
+		note("Green = given. Tap a bike to give it, tap a green one to take it away. Admins can ride every bike anyway.", C.grey)
+		r = row(156)
+		for _, bk in data.bikes do
+			local has = ob[bk.id]
+			btn(r, bk.name .. (has and "  ✓" or ""), has and C.green or C.btn, function()
+				if has then
+					ask("Take the " .. bk.name .. " from " .. tname .. "?", function() run("", "TakeBike", tname, bk.id, false) end)
+				else
+					run("Give " .. bk.name .. " > " .. tname, "GiveBike", tname, bk.id)
+				end
+			end)
+		end
+	end
 	header("PLAYER")
 	r = row()
 	btn(r, "Send " .. (target or "me") .. " to spawn", C.blue, function() run("To spawn > " .. tname, "ToSpawn", tname) end)
@@ -198,6 +216,13 @@ function build.Cars()
 	for _, c in data.cars do
 		local label = c.class .. " " .. c.transmission .. " (top " .. tostring(c.top) .. ")"
 		btn(r, label, C.blue, function() run(c.class .. " " .. c.transmission, "SpawnCar", c.name) end)
+	end
+	if data.bikes and #data.bikes > 0 then
+		header("GET A BIKE (admins only for now)")
+		r = row()
+		for _, bk in data.bikes do
+			btn(r, bk.name, C.blue, function() run(bk.name, "SpawnBike", bk.id) end)
+		end
 	end
 	header("MY CAR")
 	r = row()
@@ -244,7 +269,7 @@ function build.Tools()
 		local x, z = xz.Text:match("(%-?[%d%.]+)%D+(%-?[%d%.]+)")
 		if x then run("Go: " .. x .. ", " .. z, "TeleportXZ", tonumber(x), tonumber(z)) else status.Text = "Type x and z, like 1410, 290" end
 	end)
-	if data.isOwner then
+	if data.isOwner or data.full then
 		header("MESSAGE TO EVERYONE IN THIS SERVER")
 		local ab = input("e.g. Race at the highway in 5 minutes!", announceTextBox)
 		ab:GetPropertyChangedSignal("Text"):Connect(function() announceTextBox = ab.Text end)

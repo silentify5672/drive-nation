@@ -67,12 +67,19 @@ local function usable(p)
 	return false
 end
 
+-- (5 Dec) road and pavement surfaces under workspace.Roads are left alone: overlapping same-colour asphalt hardly
+-- flickers, but the 0.03 lift this tool gave them showed as dark lines across the roads (creator: "lines on the roads")
+local ROAD_MATS = { [Enum.Material.Asphalt] = true, [Enum.Material.Concrete] = true }
+local function roadSurface(d)
+	local roads = workspace:FindFirstChild("Roads")
+	return roads and ROAD_MATS[d.Material] and d:IsDescendantOf(roads)
+end
 function F.collect(root)
 	local skipRoots = F.skipSet(root)
 	local parts = {}
 	local n = 0
 	for _, d in ipairs(root:GetDescendants()) do
-		if d:IsA("BasePart") and usable(d) and not skipped(d, skipRoots) then parts[#parts + 1] = d end
+		if d:IsA("BasePart") and usable(d) and not skipped(d, skipRoots) and not roadSurface(d) then parts[#parts + 1] = d end
 		n += 1
 		if n % 20000 == 0 then task.wait() end
 	end
@@ -210,7 +217,10 @@ function F.scan(parts)
 						local fj = faces[j] if not fj then fj = F.faces(parts[j]) faces[j] = fj end
 						for x, f1 in ipairs(fi) do
 							for y, f2 in ipairs(fj) do
-								if math.abs(f1.d - f2.d) < F.PLANE and f1.n:Dot(f2.n) > 0.999 then
+								-- 2 Dec: same colour + material faces don't visibly flicker; stepping one up drew seam lines on road joins. Skip.
+								local pa, pb = parts[i], parts[j]
+								local lookSame = pa.Material == pb.Material and math.abs(pa.Transparency - pb.Transparency) < 0.05 and math.abs(pa.Color.R - pb.Color.R) < 0.02 and math.abs(pa.Color.G - pb.Color.G) < 0.02 and math.abs(pa.Color.B - pb.Color.B) < 0.02
+								if not lookSame and math.abs(f1.d - f2.d) < F.PLANE and f1.n:Dot(f2.n) > 0.999 then
 									local ar, pt = overlap(f1, f2)
 									if ar > F.MIN_AREA then hits[#hits + 1] = { i = i, j = j, fi = x, fj = y, area = ar, pt = pt, n = f1.n } end
 								end

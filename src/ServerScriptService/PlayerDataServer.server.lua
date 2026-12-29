@@ -40,6 +40,7 @@ local FIELDS = {
 	TutorialDone = false, -- the first-time tutorial has been shown (it only ever starts once) (TutorialServer)
 	DailySeenDay = 0, -- daily reward: the day (os.time() // 86400) the panel last opened by itself (DailyRewardServer)
 	OwnedCars = "", -- car ids the player owns, comma separated (PlayerCarServer, CarCatalogue)
+	OwnedBikes = "", -- (4 Dec) bike ids given by an admin, comma separated (BikeServer; admins can ride every bike)
 	CarPaints = "{}", -- JSON: car id -> paint colour key (dealership paint shop, PlayerCarServer)
 	TestDriveDay = 0, -- the day (os.time() // 86400) of the player's last free dealership test drive (one a day)
 

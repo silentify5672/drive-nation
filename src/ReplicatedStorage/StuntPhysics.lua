@@ -10,7 +10,8 @@ local Zones = require(script.Parent:WaitForChild("StuntZones"))
 
 local P = {}
 P.AIR_DELAY = 0.12 -- s in the air before anything starts (not on small bumps)
-P.FLOAT_SLOW, P.FLOAT_FAST = 0.38, 0.55 -- share of gravity taken away at <= 80 and >= 200 studs/s take-off
+-- (3 Dec, creator: "give them more air time") was 0.38 / 0.55: now about a third longer in the air
+P.FLOAT_SLOW, P.FLOAT_FAST = 0.52, 0.66 -- share of gravity taken away at <= 80 and >= 200 studs/s take-off
 P.LAND_SPEED = 38 -- most speed into the ground at touch-down (studs/s)
 P.LOOK_AHEAD = 0.45 -- s ahead the landing is looked for
 
@@ -80,7 +81,7 @@ function P.step(s, ignore)
 	if flatLook.Magnitude < 0.2 then return "air" end
 	flatLook = flatLook.Unit
 	-- where will it land? a ray along the flight path for the next moment, then straight down
-	local ahead = v * P.LOOK_AHEAD + Vector3.new(0, -0.5 * g * (1 - s.float) * P.LOOK_AHEAD ^ 2, 0)
+	local ahead = v * P.LOOK_AHEAD + Vector3.new(0, -0.5 * g * (1 - s.float) * P.LOOK_AHEAD ^ 2, 0) -- (uses the new float too)
 	local hit = workspace:Raycast(pos, ahead, s.rp) or workspace:Raycast(pos, Vector3.new(0, -14, 0), s.rp)
 	local up, resp = Vector3.yAxis, 5
 	if hit and hit.Normal.Y > 0.35 then

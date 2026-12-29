@@ -71,6 +71,17 @@ end
 local function isAdmin(player)
 	return isOwner(player) or admins[tostring(player.UserId)] ~= nil
 end
+-- (29 Nov, creator: "my friend doesn't have the new features that I do") every admin gets the whole panel now -
+-- money, XP, cars, the message to everyone - and the other admin extras around the game (bug reports tab, test-drive
+-- / upgrade / paint any car). Only adding and removing admins stays with the owner.
+-- The IsAdmin / TestDriveAll player attributes are set here, on the server, so other scripts can read them safely.
+local function markAdmin(p)
+	local yes = isAdmin(p)
+	p:SetAttribute("IsAdmin", yes or nil)
+	if yes then p:SetAttribute("TestDriveAll", true) end
+end
+Players.PlayerAdded:Connect(function(p) task.defer(markAdmin, p) end)
+task.defer(function() for _, p in Players:GetPlayers() do markAdmin(p) end end)
 
 ---------------------------------------------------------------- helpers
 local function findPlayer(name)
@@ -242,6 +253,18 @@ local function announceText(player, text)
 	return ok and filtered or nil
 end
 
+-- (3 Dec, creator: the panel showed "C1_A, C1_M") plain names: one per class, e.g. "C1, C2, B1"
+local function plainLicences(s)
+	local seen, out = {}, {}
+	for id in string.gmatch(s or "", "[^,]+") do
+		local l = Licences.ById[id]
+		local label = l and (l.vehicle == "Car" and l.class or l.name) or (id:gsub("_[AM]$", ""))
+		if not seen[label] then seen[label] = true; table.insert(out, label) end
+	end
+	table.sort(out)
+	return table.concat(out, ", ")
+end
+
 ---------------------------------------------------------------- panel data
 local function panelData(player)
 	local tests = {}
@@ -250,8 +273,9 @@ local function panelData(player)
 	end
 	local players = {}
 	for _, p in Players:GetPlayers() do
-		table.insert(players, { name = p.Name, display = p.DisplayName, licences = p:GetAttribute("Licences") or "", owner = isOwner(p), admin = isAdmin(p), me = p == player,
-			money = p:GetAttribute("Money") or 0, xp = p:GetAttribute("XP") or 0, level = p:GetAttribute("Level") or 1, owned = p:GetAttribute("OwnedCars") or "" })
+		table.insert(players, { name = p.Name, display = p.DisplayName, licences = plainLicences(p:GetAttribute("Licences")), owner = isOwner(p), admin = isAdmin(p), me = p == player,
+			money = p:GetAttribute("Money") or 0, xp = p:GetAttribute("XP") or 0, level = p:GetAttribute("Level") or 1, owned = p:GetAttribute("OwnedCars") or "",
+			ownedBikes = p:GetAttribute("OwnedBikes") or "" })
 	end
 	local ai, peds = 0, 0
 	local tc = workspace:FindFirstChild("TrafficCars")
@@ -261,12 +285,17 @@ local function panelData(player)
 	local list = {}
 	for id, name in admins do table.insert(list, { id = id, name = name }) end
 	return {
-		isAdmin = true, isOwner = isOwner(player), tests = tests, cars = carList(), players = players,
+		isAdmin = true, isOwner = isOwner(player), full = true, tests = tests, cars = carList(), players = players,
 		admins = list, saveWorks = saveWorks, spots = SPOT_ORDER, places = (function()
 			local t = {}
 			for _, p in mapPlaces() do table.insert(t, { key = p.key, label = p.label, group = p.group }) end
 			return t
 		end)(), catalogue = catalogueList(),
+		bikes = (function()
+			local bf = game.ServerStorage:FindFirstChild("BikeAdmin")
+			local ok2, l = pcall(function() return bf and bf:Invoke("List") end)
+			return ok2 and l or {}
+		end)(),
 		traffic = workspace:GetAttribute("TrafficLevel") or "Medium",
 		stats = { players = #Players:GetPlayers(), aiCars = ai, pedestrians = peds, uptime = math.floor(os.clock() - startTime), heartbeat = math.floor(workspace:GetRealPhysicsFPS()) },
 	}
@@ -295,7 +324,7 @@ local function handle(player, action, a, b)
 			ok, msg = testHook:Invoke("Grant", target, b)
 		end
 		local lic = target:GetAttribute("Licences") or ""
-		if ok then msg = target.Name .. ": " .. (lic ~= "" and lic or "no licences") end
+		if ok then msg = target.Name .. ": " .. (lic ~= "" and plainLicences(lic) or "no licences") end
 	elseif action == "Teleport" or action == "TeleportXZ" then
 		-- where to
 		local cf
@@ -333,8 +362,7 @@ local function handle(player, action, a, b)
 			end
 		end
 	elseif action == "Money" or action == "GiveXP" or action == "GiveCar" or action == "TakeCar" or action == "Announce" then
-		-- the money / cars / announcement buttons: owner only
-		if not isOwner(player) then return { ok = false, message = "Only the owner can do that", data = panelData(player) } end
+		-- the money / cars / announcement buttons: the owner and every admin (29 Nov; was owner only)
 		local target = action ~= "Announce" and (findPlayer(a) or player)
 		if action == "Money" then
 			local mode, amount = typeof(b) == "table" and b.mode, typeof(b) == "table" and tonumber(b.amount)
@@ -404,6 +432,16 @@ local function handle(player, action, a, b)
 		end
 	elseif action == "SpawnCar" then
 		ok, msg = spawnCar(player, a)
+	elseif action == "SpawnBike" or action == "GiveBike" or action == "TakeBike" then
+		-- (4 Dec, creator) bikes: admins only for now; an admin can give one to any player (BikeServer)
+		local bf = game.ServerStorage:FindFirstChild("BikeAdmin")
+		if not bf then
+			ok, msg = false, "Bikes aren't ready yet"
+		elseif action == "SpawnBike" then
+			ok, msg = bf:Invoke("Spawn", player, a)
+		else
+			ok, msg = bf:Invoke(action == "GiveBike" and "Give" or "Take", findPlayer(a) or player, b)
+		end
 	elseif action == "Traffic" then
 		if a == "Off" or a == "Low" or a == "Medium" or a == "High" then
 			workspace:SetAttribute("TrafficLevel", a)
@@ -480,6 +518,8 @@ local function handle(player, action, a, b)
 			else
 				admins[tostring(id)] = name
 				local saved = saveAdmins()
+				local online = Players:GetPlayerByUserId(id)
+				if online then markAdmin(online) end
 				msg = name .. " is now an admin" .. (saved and "" or " (NOT saved - API access is off, only lasts this session)")
 			end
 		else
@@ -494,6 +534,11 @@ local function handle(player, action, a, b)
 				local name = admins[key]
 				admins[key] = nil
 				local saved = saveAdmins()
+				local online = Players:GetPlayerByUserId(tonumber(key))
+				if online then
+					online:SetAttribute("IsAdmin", nil)
+					if online.UserId ~= ownerId then online:SetAttribute("TestDriveAll", nil) end
+				end
 				msg = tostring(name) .. " is no longer an admin" .. (saved and "" or " (not saved)")
 				-- (if they have the panel open, every button now answers "No permission")
 			end

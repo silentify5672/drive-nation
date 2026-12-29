@@ -123,6 +123,26 @@ local SHOPS = {
 	["Pet Shop"] = { action = "Say hi to the puppies", cost = 0, xp = 3, cooldown = 300, icon = "🐶", lines = { "A puppy wags its tail at you!", "A kitten purrs and rubs against the glass.", "A parrot says \"Drive safe!\"" } },
 	["Fitness Gym"] = { action = "Quick workout", cost = 0, xp = 5, cooldown = 300, icon = "💪", lines = { "20 push-ups done. Feel the burn!", "A quick run on the treadmill. Phew!" } },
 	["Book Nook"] = { action = "Browse the books", cost = 0, xp = 3, cooldown = 300, icon = "📚", lines = { "You flick through \"The Highway Code\". Gripping.", "A book about classic cars catches your eye." } },
+	-- Big Basket Centre (29 Nov 2026)
+	["Mall Pharmacy"] = { action = "Buy plasters", cost = 2, xp = 4, icon = "🩹", lines = { "Always good to keep some in the car.", "And a bottle of water for the drive." } },
+	["Phone Shop"] = { action = "Look at the phones", cost = 0, xp = 3, cooldown = 300, icon = "📱", lines = { "So many phones. Yours still works fine!", "The new one has a really good camera." } },
+	["Clothes Shop"] = { action = "Try something on", cost = 0, xp = 3, cooldown = 300, icon = "👕", lines = { "Looking sharp! Maybe next time.", "A comfy hoodie. Very tempting." } },
+	["Sports Shop"] = { action = "Try the treadmill", cost = 0, xp = 5, cooldown = 300, icon = "👟", lines = { "A quick jog on the treadmill. Phew!", "These running shoes feel like clouds." } },
+	["Toy Shop"] = { action = "Play with the toys", cost = 0, xp = 3, cooldown = 300, icon = "🧸", lines = { "The toy train goes round and round. Choo choo!", "You build a tiny race car out of blocks." } },
+	["Books & Gifts"] = { action = "Browse the books", cost = 0, xp = 3, cooldown = 300, icon = "📚", lines = { "A book about road trips catches your eye.", "You read a few pages on the comfy sofa." } },
+	["Beauty & Hair"] = { action = "Get a new style", cost = 8, xp = 10, icon = "💇", lines = { "A whole new look. Fabulous!", "Wash, cut and blow-dry. Lovely." } },
+	["Tech Store"] = { action = "Try the new laptop", cost = 0, xp = 3, cooldown = 300, icon = "💻", lines = { "Super fast! You play a racing game for a bit.", "The big TV wall shows a car advert. Nice." } },
+	["Mall Café"] = { action = "Buy a coffee", cost = 4, xp = 5, icon = "☕", boost = { mult = 1.25, mins = 5 },
+		lines = { "Coffee buzz! +25% XP for 5 minutes.", "An iced latte to go. +25% XP for 5 minutes!" } },
+	["Candy Shop"] = { action = "Buy some sweets", cost = 2, xp = 5, icon = "🍬", lines = { "A bag of pick and mix. Sugar rush!", "Sour sweets. Your face goes all funny." } },
+	["Noodle Bar"] = { action = "Buy some noodles", cost = 5, xp = 12, icon = "🍜", lines = { "Steaming noodle soup. Lovely.", "Fried noodles with extra chilli!" } },
+	["Burger Stop"] = { action = "Buy a burger", cost = 6, xp = 12, icon = "🍔", lines = { "A big juicy burger and fries.", "Cheeseburger with extra pickles!" } },
+	["Pizza Corner"] = { action = "Buy a pizza slice", cost = 4, xp = 10, icon = "🍕", lines = { "A huge cheesy slice. Delicious!", "Garlic bread on the side, too." } },
+	["Chicken Rice"] = { action = "Buy chicken rice", cost = 5, xp = 12, icon = "🍗", lines = { "Tender chicken and fragrant rice. Shiok!", "Roast chicken rice with chilli sauce." } },
+	["Ice Cream Bar"] = { action = "Buy an ice cream", cost = 3, xp = 8, icon = "🍨", lines = { "Two scoops of chocolate. Brain freeze!", "A sundae with sprinkles on top." } },
+	["Drinks Bar"] = { action = "Buy a drink", cost = 2, xp = 5, icon = "🥤", lines = { "An ice cold lemonade.", "A strawberry milkshake. Yum!" } },
+	["Arcade"] = { action = "Play the arcade", cost = 2, xp = 6, icon = "🕹️", arcade = true },
+	["Play Area"] = { action = "Go down the slide", cost = 0, xp = 3, cooldown = 300, icon = "🛝", lines = { "Wheee! That was fast.", "You jump into the ball pit. So many balls!" } },
 }
 local BROWSE = {
 	"You have a look around. Nothing you need today.", "The staff say hello. Nice place!", "Window shopping is free!",
@@ -701,7 +721,7 @@ task.spawn(function()
 		for _, c in inside:GetChildren() do
 			if c.Name == "Checkout" then
 				n += 1
-				if n % 2 == 1 then staff(c:FindFirstChild("CashierSpot"), "Cashier", "Cashier" .. n) end
+				if n % 2 == 1 or c:GetAttribute("Staffed") then staff(c:FindFirstChild("CashierSpot"), "Cashier", "Cashier" .. n) end
 			end
 		end
 	end

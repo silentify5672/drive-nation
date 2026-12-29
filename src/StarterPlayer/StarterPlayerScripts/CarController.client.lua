@@ -513,7 +513,6 @@ local function buildTouchDrive(s, fns)
 	right(0, "▶", Color3.fromRGB(150, 100, 20), action("CarIndicatorRight"))
 	right(1, "⚠", Color3.fromRGB(170, 60, 30), action("CarHazard"))
 	right(2, "◀", Color3.fromRGB(150, 100, 20), action("CarIndicatorLeft"))
-	right(3.35, "Reset", Color3.fromRGB(150, 90, 30), function() if fns.CarReset then fns.CarReset(Enum.UserInputState.Begin) end end)
 	-- (round 49, creator 13:06) View, Exit and Lights in a row just above the signal buttons
 	local function right2(col, text, colour, down, up)
 		return small(text, colour, UDim2.new(1, rx - col * (SMALL + GAP), 1, ry - (SMALL + GAP)), Vector2.new(1, 1), down, up)
@@ -542,6 +541,9 @@ local function buildTouchDrive(s, fns)
 	left(1, 0, "Horn", Color3.fromRGB(80, 80, 95), action("CarHorn"))
 	st.btnEngine = left(0, 1, "Engine", Color3.fromRGB(40, 140, 70), action("CarEngine"))
 	left(1, 1, "Gears", Color3.fromRGB(90, 70, 150), function() if gearboxToggle then gearboxToggle() end end)
+	-- (29 Nov, creator: move Reset on phones) Reset sits right below the job board button (which JobBoardClient
+	-- puts just right of Gears), so it is next to Horn instead of beside the signal buttons
+	left(2, 0, "Reset", Color3.fromRGB(150, 90, 30), function() if fns.CarReset then fns.CarReset(Enum.UserInputState.Begin) end end)
 
 	---------------- steering (bottom-left)
 	local steerArea = Instance.new("Frame")
@@ -1135,6 +1137,67 @@ local function step(s, dt)
 	-- turn the front axles (the wheels follow them exactly)
 	if s.steerLeft then s.steerLeft.Orientation = Vector3.new(0, -leftA, 90) end
 	if s.steerRight then s.steerRight.Orientation = Vector3.new(0, -rightA, 90) end
+
+	------------------------------------------------ stability assist (3 Dec, creator: "past a certain speed they lose
+	-- control and start turning uncontrollably even when I don't press A or D")
+	-- The fast-spinning physics wheels wobble a little at high speed, and every wobble turned the car a bit more until
+	-- it spun or rolled (tested: a supercar at full throttle, no steering, drifted 60 degrees and rolled at 220).
+	-- Like a real car's stability control: while the wheels are on the ground the car turns at the rate its steering
+	-- asks for, and sideways sliding is calmed. It works from 40 km/h up and gets firmer with speed.
+	-- Off with the handbrake (handbrake turns still work) and in the air (StuntPhysics handles jumps).
+	do
+		s.escRp = s.escRp or RaycastParams.new()
+		s.escRp.FilterType = Enum.RaycastFilterType.Exclude
+		s.escRp.FilterDescendantsInstances = { car, player.Character }
+		local up = chassis.CFrame.UpVector
+		local grounded = up.Y > 0.5 and workspace:Raycast(chassis.Position, -up * 6, s.escRp) ~= nil
+		if not (grounded and not s.handbrake and speed > 40) then s.holdHead = nil end
+		if grounded and not s.handbrake and speed > 40 then
+			local k = math.clamp((speed - 40) / 80, 0, 1)
+			local L = attr(car, "Wheelbase", 8)
+			-- the turn rate the steering asks for (Y+ = turning left; steering + = right)
+			local want = -fwd * math.tan(math.rad(angle)) / L
+			-- but never sharper than the tyres could really hold at this speed (a flick of the wheel at 200 km/h
+			-- used to throw the car round and roll it)
+			local maxYaw = 70 / math.max(speed, 1)
+			if speed > 90 then want = math.clamp(want, -maxYaw, maxYaw) end
+			-- hands off the wheel: hold the heading the car had when the wheel was let go, so small wobbles can't
+			-- add up into a slow drift off the road (it follows gently, and lets go after a crash or a big bump)
+			local lk = chassis.CFrame.LookVector
+			local heading = math.atan2(-lk.X, -lk.Z)
+			if math.abs(s.steer) < 0.03 and fwd > 0 then
+				s.holdHead = s.holdHead or heading
+				local err = heading - s.holdHead
+				if err > math.pi then err -= 2 * math.pi elseif err < -math.pi then err += 2 * math.pi end
+				if math.abs(err) > math.rad(30) then s.holdHead = heading; err = 0 end
+				s.holdHead += err * math.min(1, dt * 0.15)
+				want -= err * 2
+			else
+				s.holdHead = nil
+			end
+			local av = chassis.AssemblyAngularVelocity
+			local yaw = av:Dot(up)
+			-- (firmer when the wheel is straight: that's when a car must simply go straight)
+			local straight = 1 - math.min(math.abs(s.steer) * 2, 1)
+			local newYaw = yaw + (want - yaw) * math.min(1, dt * (10 + 25 * straight) * k)
+			if speed > 90 then newYaw = math.clamp(newYaw, -maxYaw * 1.25, maxYaw * 1.25) end
+			av = av + up * (newYaw - yaw)
+			-- calm rolling from side to side (what tipped cars over after a swerve)
+			local rollAxis = chassis.CFrame.LookVector
+			local roll = av:Dot(rollAxis)
+			av = av - rollAxis * roll * math.min(1, dt * 14 * k)
+			-- leaning a lot already: help it back down onto all four wheels
+			local lean = chassis.CFrame.RightVector:Dot(Vector3.yAxis) -- + = right side up
+			if math.abs(lean) > 0.08 then av = av + rollAxis * lean * math.min(1, dt * 20 * k) * 4 end
+			chassis.AssemblyAngularVelocity = av
+			-- sideways slide (not while steering hard into a corner, so cornering grip feels the same)
+			local v = chassis.AssemblyLinearVelocity
+			local right = chassis.CFrame.RightVector
+			local side = v:Dot(right)
+			local calm = math.min(1, dt * (3 + 9 * straight) * k * (1 - math.min(math.abs(s.steer), 0.8)))
+			if math.abs(side) > 0.5 then chassis.AssemblyLinearVelocity = v - right * side * calm end
+		end
+	end
 
 	------------------------------------------------ indicators cancel themselves after a turn
 	local yaw = math.atan2(-look.X, -look.Z)

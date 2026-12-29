@@ -24,6 +24,8 @@ RunService.Heartbeat:Connect(function()
 	local car = seat.Parent
 	local ch = car and car:FindFirstChild("Chassis")
 	if not ch then return end
+	-- bikes hold their own speed on slopes (BikeClient)
+	if car:GetAttribute("BikeId") then if force then clear() end return end
 	if forCar ~= car then
 		clear()
 		att = Instance.new("Attachment"); att.Name = "RampAssistAtt"; att.Parent = ch

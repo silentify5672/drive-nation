@@ -82,7 +82,7 @@ local OFFS = {}
 for _, o in { { 0, 0, 0 }, { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 1, 1, 0 }, { -1, 1, 0 }, { 1, -1, 0 }, { -1, -1, 0 } } do
 	table.insert(OFFS, Vector3.new(o[1], o[2], o[3]))
 end
-local function poking(char, base, rp, enclosed, seatX)
+local function poking(char, base, rp, enclosed, seatX, roofY)
 	local right, up = base.RightVector, base.UpVector
 	local worstSide, worstTop, accOut = 0, 0, {}
 	for _, part in char:GetDescendants() do
@@ -119,6 +119,14 @@ local function poking(char, base, rp, enclosed, seatX)
 						if out > worstTop then worstTop = out end
 						if out > mine then mine = out end
 					end
+					-- (3 Dec, creator: "the yellow car has the avatar's head sticking out") a ray only sees the body's
+					-- collision shape, which on mesh cars sits higher than the roof you can see. Cars built by the kit
+					-- know where the inside of their roof is (CabinRoof): the head must stay under the roof panel.
+					if roofY and math.abs(l.X) < 2.6 then
+						local out = l.Y - (roofY + 0.12)
+						if out > worstTop then worstTop = out end
+						if out > mine then mine = out end
+					end
 				end
 			end
 			if acc and mine > OK_OUT then accOut[acc] = true end
@@ -147,9 +155,14 @@ local function fit(char, hum, seat)
 		if not (w and w.Part1 and w.Part1:IsDescendantOf(char)) then return end
 		local base = ch.CFrame
 		-- a closed cabin has a roof over the seat
-		local enclosed = workspace:Raycast(seat.Position + base.UpVector * 1.5, base.UpVector * 7, rp) ~= nil
+		-- (3 Dec, creator: "the player's body still sticks out") the ray used to go UP from inside the car, but it
+		-- starts inside the body mesh's collision shape and never hits the roof, so every car counted as roofless and
+		-- the top was never measured. Now it looks DOWN from above: a hit above head height means a roof.
+		local fromAbove = workspace:Raycast(seat.Position + base.UpVector * 12, -base.UpVector * 9.5, rp)
+		local enclosed = fromAbove ~= nil and base:PointToObjectSpace(fromAbove.Position).Y > base:PointToObjectSpace(seat.Position).Y + 2.6
 		local seatX = base:PointToObjectSpace(seat.Position).X
-		local side, top, accOut = poking(char, base, rp, enclosed, seatX)
+		local roofY = car:GetAttribute("CabinRoof")
+		local side, top, accOut = poking(char, base, rp, enclosed, seatX, roofY)
 		note ..= string.format(" | %d: %.2f/%.2f", pass, side, top)
 		-- 1) slide towards the middle of the car
 		if side > OK_OUT and shifted < MAX_SHIFT then
@@ -159,7 +172,7 @@ local function fit(char, hum, seat)
 			w.C0 = w.C0 * CFrame.new(seat.CFrame:VectorToObjectSpace(base.RightVector * dir * shift))
 			settle()
 			if hum.SeatPart ~= seat then return end
-			side, top, accOut = poking(char, ch.CFrame, rp, enclosed, seatX)
+			side, top, accOut = poking(char, ch.CFrame, rp, enclosed, seatX, roofY)
 		end
 		-- 2) a little smaller, a step at a time
 		local scale = char:GetScale()
@@ -172,7 +185,7 @@ local function fit(char, hum, seat)
 			scale = new
 			settle()
 			if hum.SeatPart ~= seat then return end
-			side, top, accOut = poking(char, ch.CFrame, rp, enclosed, seatX)
+			side, top, accOut = poking(char, ch.CFrame, rp, enclosed, seatX, roofY)
 		end
 		-- 3) still out: hide the hats / hair that poke out while seated
 		for acc in accOut do

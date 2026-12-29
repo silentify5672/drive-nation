@@ -22,8 +22,11 @@ local Progression = require(ServerStorage:WaitForChild("Progression"))
 local V = Vector3.new
 local PAD_R = 5.5 -- how close to the middle of the pad the car must stop
 local FAR = 90 -- drive further than this from the bay and the run ends
-local ANGLE_OK = 15 -- degrees: parked this straight or better counts
-local EDGE = 0.25 -- the car may stick out of the bay by this much (wheels on the line)
+-- (3 Dec, creator's friend: "can't finish the parking challenge despite being in the box") a little more forgiving,
+-- and the hints now repeat and say which way to move (before, each hint showed once and then nothing)
+local ANGLE_OK = 20 -- degrees: parked this straight or better counts (was 15)
+local EDGE = 0.8 -- the car may stick out of the bay by this much (wheels on the line) (was 0.25)
+local HINT_GAP = 4 -- seconds before the same hint shows again
 local HOLD = 0.6 -- seconds stopped inside before the handbrake finishes it
 local RETRY = 3 -- seconds between runs
 
@@ -208,6 +211,14 @@ end
 local function msg(player, text)
 	remote:FireClient(player, "Msg", { text = text })
 end
+-- a hint that can show again after HINT_GAP seconds (only one hint at a time)
+local function hint(player, run, text)
+	local now = os.clock()
+	if run.hintText == text and now - (run.hintAt or 0) < HINT_GAP then return end
+	if run.hintText ~= text and now - (run.hintAt or 0) < 1.5 then return end
+	run.hintText, run.hintAt = text, now
+	msg(player, text)
+end
 
 ---------------------------------------------------------------- start
 local function tryStart(player, spot, car, ch)
@@ -360,11 +371,16 @@ local function tickRun(player, run, seat, dt)
 	end
 	-- parked? every corner of the car inside the bay, facing the right way, stopped
 	local inside = true
+	local outX, outZ = 0, 0 -- how far (and which way, in the bay's own directions) the worst corner sticks out
 	for _, sx in { -1, 1 } do
 		for _, sz in { -1, 1 } do
 			local p = ccf * V(sx * run.fp.w / 2, 0, sz * run.fp.l / 2)
 			local l = run.cf:PointToObjectSpace(p)
-			if math.abs(l.X) > run.w / 2 + EDGE or math.abs(l.Z) > run.l / 2 + EDGE then inside = false end
+			local ox = math.abs(l.X) - (run.w / 2 + EDGE)
+			local oz = math.abs(l.Z) - (run.l / 2 + EDGE)
+			if ox > 0 or oz > 0 then inside = false end
+			if ox > math.abs(outX) then outX = ox * math.sign(l.X) end
+			if oz > math.abs(outZ) then outZ = oz * math.sign(l.Z) end
 		end
 	end
 	local look = flat(ch.CFrame.LookVector)
@@ -376,12 +392,12 @@ local function tickRun(player, run, seat, dt)
 	local speed = flat(ch.AssemblyLinearVelocity).Magnitude
 	if inside and speed < 0.6 then
 		if wrongWay then
-			if not run.hinted.wrong then run.hinted.wrong = true; msg(player, spot.anchor == "back" and "Wrong way round! Reverse in." or "Wrong way round! Drive in forwards.") end
+			hint(player, run, spot.anchor == "back" and "Wrong way round! Reverse in." or "Wrong way round! Drive in forwards.")
 			run.still = 0
 			return
 		end
 		if angle > ANGLE_OK then
-			if not run.hinted.angle then run.hinted.angle = true; msg(player, "Straighten up a bit.") end
+			hint(player, run, "Straighten up a bit.")
 			run.still = 0
 			return
 		end
@@ -389,14 +405,36 @@ local function tickRun(player, run, seat, dt)
 		if run.still >= HOLD then
 			if car:GetAttribute("Handbrake") == true then
 				finish(player, run, angle)
-			elseif not run.hinted.hand then
-				run.hinted.hand = true
-				msg(player, "Nice! Handbrake on (F) to finish.")
+			else
+				hint(player, run, "Nice! Now put the handbrake on.")
 			end
 		end
 	else
 		run.still = 0
-		if not inside then run.hinted.wrong = nil; run.hinted.angle = nil end
+		-- stopped close to the bay but a bit out: say which way to move (in the car's own directions)
+		local near = (flat(ccf.Position) - flat(run.cf.Position)).Magnitude < math.max(run.w, run.l)
+		if not inside and near and speed < 0.6 then
+			run.outStill = (run.outStill or 0) + dt
+			if run.outStill >= 1 and angle > 8 and not wrongWay then
+				-- crooked: moving won't help, straightening will
+				hint(player, run, "Straighten up a bit.")
+			elseif run.outStill >= 1 then
+				-- the way the stuck-out corner points, turned into the car's view (forward / back / left / right)
+				-- (the bay's local +Z is world -LookVector)
+				local axis = math.abs(outZ) >= math.abs(outX) and run.cf:VectorToWorldSpace(V(0, 0, math.sign(outZ))) or run.cf:VectorToWorldSpace(V(math.sign(outX), 0, 0))
+				local f = axis:Dot(flat(ch.CFrame.LookVector).Unit)
+				local r = axis:Dot(flat(ch.CFrame.RightVector).Unit)
+				local text
+				if math.abs(f) >= math.abs(r) then
+					text = f > 0 and "Almost! Back up a little." or "Almost! Pull forward a little."
+				else
+					text = r > 0 and "Almost! Move a little to the left." or "Almost! Move a little to the right."
+				end
+				hint(player, run, text)
+			end
+		else
+			run.outStill = 0
+		end
 	end
 end
 

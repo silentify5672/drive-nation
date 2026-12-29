@@ -8,7 +8,9 @@ This repo holds the game's code (the Luau scripts). The map, cars and buildings 
 
 ## What's in the game
 
-- **Driving.** All the car physics are written for the game: gears (automatic or manual), engine sounds by engine type, kerb help, seat fitting so big avatars fit small cars, and first-person view. On phones there are on-screen buttons.
+- **Driving.** All the car physics are written for the game: gears (automatic or manual), kerb help, a stability assist for high speeds, seat fitting so big avatars fit small cars, and first-person view. On phones there are on-screen buttons.
+- **Engine sounds.** 20 engine types (flat-four, straight-six, turbo six, V6, muscle V8, European V8, V10, V12, flat-six, rotary, diesel, vintage, hypercar and more). Every car has the one that fits it, and two sound layers cross-fade with the revs. Tyre smoke on drifts and burnouts.
+- **Motorbikes (in testing).** A rideable bike, sized to match the cars. It leans into turns from the real speed and turn rate, and the rider holds the bars, puts a foot down at a stop, sticks a knee out in deep leans and puts both feet down to roll backwards. Passengers sit on by walking onto the seat.
 - **Licence tests C1–C4.** Tests are timed and marked against the road rules: speed limits, red lights, give-way lines, signalling, parking bays. Each one ends with a marked result sheet.
 - **AI traffic and pedestrians.**
   - Cars follow a lane map of the whole world (about 38,000 lane points), built by a tool from the road pieces.
@@ -23,8 +25,11 @@ This repo holds the game's code (the Luau scripts). The map, cars and buildings 
   - A job board shows about 70 job types, locked by licence.
 - **Economy.**
   - Money comes from jobs, driving (paid per km, with a long-drive bonus), parking challenges and time trials.
-  - The dealership has 54+ cars. You pay at a cashier, and you can take one free test drive a day.
-- **Tuning garage.** Engine, turbo, tyre and brake upgrades (with a top-speed limit for each class), paint, rims, car-shaped underglow, spoilers, tint and number plates.
+  - The dealership has 68 cars. You pay at a cashier, and you can take one free test drive a day.
+- **Tuning garage.** You see every change on your car before you buy, and anything you've bought is free to fit again.
+  - Performance: engine, turbo, tyre and brake upgrades (with a top-speed limit for each class).
+  - Looks: paint in any colour, paint finish (gloss, matte, metallic, pearl, chrome), rims, car-shaped underglow, spoilers, ride height, headlight colour, tyre smoke colour, window tint, number plates, horns.
+  - Exhaust: 9 exhaust sounds (touring, sport, valved, straight pipe, burble tune with pops, rally anti-lag, turbo kit with blow-off and more) that change the car's own engine sound, plus exhaust pops and flames. A "Try it" button plays a rev.
 - **Season Pass.** 50 tiers with a free track and a paid track, titles, plate styles, and a car at the last tier.
 - **Rustvale stunt district.**
   - A mega ramp, gap and rooftop jumps, and hidden stunt jumps to find.
@@ -36,6 +41,9 @@ This repo holds the game's code (the Luau scripts). The map, cars and buildings 
   - 15 hidden spots to find, detail scenes and still wildlife.
   - The forest has its own GPS road network, joined to the town GPS.
 - **Drive Nation Raceway.** A 6,700-stud circuit with kerbs, gravel traps, a pit lane, 16 drive-through garages, grandstands, Race Control, and a paddock with team trucks. The infield has a drift pad, a drag strip and a karting track. Circuit Road links it to Rustvale. That end of the road has a lane of food shops, a petrol station and a tyre garage.
+- **Big Basket Centre.** A shopping centre with shops, tills, food counters, a fountain, working escalators and lifts, and staff.
+- **New town areas.** Four new neighbourhoods (Raceway Row, Linkside, West End and Plaza Parade), some on hills, with houses that are delivery addresses.
+- **On foot.** Sprinting (Shift, or a RUN button on phones), and the minimap also shows when you walk.
 - **Progression.** XP and levels, 74 badges, daily rewards with a 7-day streak, daily and weekly challenges, leaderboards, playtime gifts and redeem codes.
 - **New-player flow.** A calm first minute: pick a free car, get a guided first delivery, and see the rest of the HUD bit by bit.
 - **Performance mode.** For weak phones, it hides small details far away and lowers effects. It switches on by itself if the frame rate is low.
@@ -58,9 +66,10 @@ tools/                   Studio build and check tools used to make the world
 `tools/` holds the in-Studio builders and checkers used to make the world. They aren't run by the game itself. They include:
 - road and highway builders, terrain and mountain roads
 - the forest generator (land, water, roads, trees), the forest landmarks and the raceway builders
-- house and district kits
+- house and district kits, the new-town builder and the Big Basket Centre builder
+- the bike builder and rider rig
 - the lane-map builder
-- map checks, a flicker (z-fighting) fixer, a ramp test rig, a tuning dyno, and more
+- map checks, a flicker (z-fighting) fixer, a road seam fixer (lines up neighbouring road pieces on hills), a terrain-road re-layer, a ramp test rig, a tuning dyno, and more
 
 **Not included:**
 - the generated lane-map data (about 1.2 MB of numbers, rebuilt by `tools/RoadGraphBuilder`)

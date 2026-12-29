@@ -28,6 +28,23 @@ C.List = {
 }
 C.ByKey = {}
 for _, c in C.List do C.ByKey[c.key] = c end
+-- (4 Dec, creator: "players can get any colour for their car at the garage") any colour as "#rrggbb"
+-- (the garage's colour picker). Same price as a listed colour, free for VIP.
+function C.hex(color)
+	return "#" .. color:ToHex():lower()
+end
+setmetatable(C.ByKey, { __index = function(_, key)
+	if type(key) == "string" and #key == 7 and key:match("^#%x%x%x%x%x%x$") then
+		local ok, col = pcall(Color3.fromHex, key)
+		if ok then return { key = key:lower(), color = col, custom = true } end
+	end
+	return nil
+end })
+-- what to call a colour in messages
+function C.name(key)
+	if type(key) == "string" and key:sub(1, 1) == "#" then return "your own colour" end
+	return tostring(key):lower()
+end
 
 -- which body pieces carry the paint? The marked BodyPaint pieces, plus the coloured outer panels of the
 -- ready-made bodies (light or bright pieces of the Body; never glass, lights, black trim or chrome bits).
@@ -49,22 +66,54 @@ local function isTarget(d)
 	return (bright or colourful) and (s.X * s.Y + s.Y * s.Z + s.X * s.Z) > 6
 end
 
--- paint a car model
+C.isTarget = isTarget
+
+-- paint a car model. (2 Dec) The factory colour, texture and SurfaceAppearance of each painted piece are kept
+-- (OrigPaint attributes + stash), so C.restore() can put the car's own paint back.
+-- (4 Dec) a painted piece keeps its SurfaceAppearance in a folder inside it ("_PaintStash"). It used to be a
+-- weak Lua table, and instances in weak tables can be lost to garbage collection, so factory paint sometimes
+-- came back without its shine.
 function C.apply(car, color)
 	for _, d in car:GetDescendants() do
 		if d:IsA("BasePart") then
 			local t = d:GetAttribute("PaintTarget")
 			if t == nil then t = isTarget(d); d:SetAttribute("PaintTarget", t) end
 			if t then
+				if d:GetAttribute("OrigPaint") == nil then
+					d:SetAttribute("OrigPaint", d.Color)
+					if d:IsA("MeshPart") then d:SetAttribute("OrigPaintTex", d.TextureID) end
+				end
 				d.Color = color
-				-- panels whose colour is baked into a texture: drop the texture so the new paint shows
+				-- panels whose colour is baked into a texture: hide the texture so the new paint shows
 				local sa = d:FindFirstChildOfClass("SurfaceAppearance")
-				if sa then sa:Destroy() end
+				if sa then
+					local f = d:FindFirstChild("_PaintStash")
+					if not f then f = Instance.new("Folder"); f.Name = "_PaintStash"; f.Parent = d end
+					sa.Parent = f
+				end
 				if d:IsA("MeshPart") and d.TextureID ~= "" then pcall(function() d.TextureID = "" end) end
 			end
 		end
 	end
 	car:SetAttribute("PaintColor", color)
+end
+
+-- (2 Dec) the car's own factory paint again
+function C.restore(car)
+	for _, d in car:GetDescendants() do
+		if d:IsA("BasePart") and d:GetAttribute("OrigPaint") ~= nil then
+			d.Color = d:GetAttribute("OrigPaint")
+			local f = d:FindFirstChild("_PaintStash")
+			if f then
+				local sa = f:FindFirstChildOfClass("SurfaceAppearance")
+				if sa and not d:FindFirstChildOfClass("SurfaceAppearance") then sa.Parent = d end
+				f:Destroy()
+			end
+			local tex = d:GetAttribute("OrigPaintTex")
+			if d:IsA("MeshPart") and tex and tex ~= "" and d.TextureID ~= tex then pcall(function() d.TextureID = tex end) end
+		end
+	end
+	car:SetAttribute("PaintColor", nil)
 end
 
 return C

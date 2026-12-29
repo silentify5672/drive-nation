@@ -11,6 +11,7 @@ local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 local FP_FOV = 80
+local BIKE_FOV, BIKE_PITCH = 90, math.rad(-22) -- on a bike: a wider view, looking further down
 local REST_PITCH = math.rad(-4) -- looks a little down the road, so more of it shows over the dashboard
 local EYE_UP, EYE_FWD = 0.35, 0.2 -- from the head: a little up and forward
 local MAX_YAW, MAX_PITCH = math.rad(110), math.rad(35)
@@ -70,10 +71,13 @@ end
 local function setBodyHidden(hidden)
 	local char = player.Character
 	if not char then return end
-	local detailed = car and car:FindFirstChild("Interior") ~= nil
+	-- bikes count as detailed: you see your hands on the bars and the dials, not through your own body
+	local detailed = car and (car:FindFirstChild("Interior") ~= nil or car:GetAttribute("BikeId") ~= nil)
 	for _, d in char:GetDescendants() do
 		if d:IsA("BasePart") or d:IsA("Decal") then
 			local headish = d.Name == "Head" or d:FindFirstAncestorWhichIsA("Accessory") ~= nil or (d:IsA("Decal") and d.Parent and d.Parent.Name == "Head")
+			-- on a bike you look down past your own chest: hide it (arms and hands stay)
+			if car and car:GetAttribute("BikeId") and d.Name == "UpperTorso" then headish = true end
 			d.LocalTransparencyModifier = (hidden and (headish or not detailed)) and 1 or 0
 		end
 	end
@@ -139,7 +143,8 @@ local function onSeat(s)
 	local c = carOf(s)
 	if c then
 		car, seat = c, s
-		gui.Enabled = not PHONE
+		-- phones: cars have a View button in their own button grid; bikes don't, so they get this one
+		gui.Enabled = not PHONE or c:GetAttribute("BikeId") ~= nil
 		ContextActionService:BindActionAtPriority("FirstPersonToggle", function(_, state)
 			if state == Enum.UserInputState.Begin then toggle() end
 			return Enum.ContextActionResult.Sink
@@ -198,6 +203,18 @@ RunService:BindToRenderStep("FirstPersonCamera", Enum.RenderPriority.Camera.Valu
 	-- detailed cars say how high the driver's eyes are (so the view is under the roof, not through it)
 	local eh = car:GetAttribute("EyeHeight")
 	local ch = car:FindFirstChild("Chassis")
+	-- on a bike the view only follows about a third of the lean (riders hold their head nearer level than the bike)
+	local bike = car:GetAttribute("BikeId") ~= nil
+	if bike then
+		local f = rot.LookVector * Vector3.new(1, 0, 1)
+		if f.Magnitude > 0.1 then
+			local lean = math.asin(math.clamp(rot.RightVector.Y, -1, 1))
+			rot = CFrame.lookAt(Vector3.zero, f.Unit) * CFrame.Angles(0, 0, lean * 0.35)
+			-- the bars are almost straight under a rider's eyes: the view sits just in front of the face and looks
+			-- further down, so the clocks, bars and your hands show at the bottom of the screen
+			if head then eye = head.Position + rot.UpVector * 0.2 + f.Unit * 0.5 end
+		end
+	end
 	if eh and ch then
 		local sl = ch.CFrame:PointToObjectSpace(seat.Position)
 		eye = ch.CFrame:PointToWorldSpace(Vector3.new(sl.X, eh, sl.Z + 0.05 - (car:GetAttribute("EyeForward") or 0)))
@@ -207,6 +224,8 @@ RunService:BindToRenderStep("FirstPersonCamera", Enum.RenderPriority.Camera.Valu
 		yaw += (0 - yaw) * k
 		pitch += (REST_PITCH - pitch) * k
 	end
-	camera.CFrame = CFrame.new(eye) * rot * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+	local wantFov = bike and BIKE_FOV or FP_FOV
+	if camera.FieldOfView ~= wantFov then camera.FieldOfView = wantFov end
+	camera.CFrame = CFrame.new(eye) * rot * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch + (bike and BIKE_PITCH or 0), 0, 0)
 	setBodyHidden(true)
 end)

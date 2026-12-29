@@ -6,7 +6,7 @@ local S = {}
 -- Game passes: bought once, kept forever
 S.Passes = {
 	{ key = "DoubleCash", id = 2094290585, robux = 199, icon = "💰", name = "2x Cash", desc = "Double money from jobs, driving and rewards. Forever." },
-	{ key = "VIP", id = 2093306638, robux = 299, icon = "👑", name = "VIP", desc = "+25% XP, free paint jobs, 6 VIP colours and a gold VIP tag." },
+	{ key = "VIP", id = 2093306638, robux = 299, icon = "👑", name = "VIP", desc = "+25% XP, free paint jobs, free own colours in the garage and a gold VIP tag." },
 }
 
 -- Developer products: can be bought again and again

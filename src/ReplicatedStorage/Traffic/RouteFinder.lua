@@ -307,7 +307,9 @@ function R.findTown(from, look, to)
 		end
 	end
 	if not next(starts) then
-		local s = nearest(from, look, 70)
+		-- (3 Dec) the spawn plaza and other big open spots are far from a lane: look further rather than give up
+		-- (giving up drew only a short straight stub on the minimap)
+		local s = nearest(from, look, 70) or nearest(from, nil, 450)
 		if not s then return nil end
 		starts[s] = { cost = 0, path = {} }
 	end
@@ -323,7 +325,7 @@ function R.findTown(from, look, to)
 		end
 	end
 	if not next(goals) then
-		local g = nearest(to, nil, 90)
+		local g = nearest(to, nil, 90) or nearest(to, nil, 450)
 		if not g then return nil end
 		goals[g] = { cost = 0, path = {} }
 	end

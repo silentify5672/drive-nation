@@ -138,6 +138,7 @@ local lastSpawn = {}
 -- the game's creator (and Studio tests) may test-drive every catalogue car, owned or not
 local function isCreator(player)
 	if game:GetService("RunService"):IsStudio() then return true end
+	if player:GetAttribute("IsAdmin") == true then return true end -- (29 Nov) admins too (set by AdminServer)
 	if game.CreatorType == Enum.CreatorType.User then return player.UserId == game.CreatorId end
 	local ok, rank = pcall(function() return player:GetRankInGroup(game.CreatorId) end)
 	return ok and rank >= 254
@@ -237,7 +238,7 @@ local function bringOut(player, id, where, test, anyLicence)
 				-- the filter can answer before the car is in the world, so wait for that (max 3 s)
 				local t0 = os.clock()
 				while not car.Parent and os.clock() - t0 < 3 do task.wait(0.1) end
-				if shown ~= "" and car.Parent then CarLooks.apply(car, tune, shown) end
+				if shown ~= "" and car.Parent then car:SetAttribute("ShownPlate", shown); CarLooks.apply(car, tune, shown) end
 			end)
 		end
 	end
@@ -367,89 +368,180 @@ task.spawn(function()
 	end
 end)
 
--- paint the car you're sitting in (it has to be in the paint shop's bay)
-local function paint(player, key)
-	local c = Paints.ByKey[key]
-	if not c then return false, "Pick a colour." end
+---------------------------------------------------------------- the garage (paint, tuning, looks)
+-- (2 Dec, creator: "players should be able to preview the mod ... once they purchase a mod, they should not need to
+-- purchase it again should they want to change it back")
+--   * GaragePreview "R:3" / "C:Red" / "P:ABC 12" ...: shows that one change on your car. Nothing is saved or paid.
+--   * GarageFit (same args, plus "E:2" for tuning levels): saves it. Pays only the first time; anything this car
+--     already owns (CarLooks.owned, kept in its CarTunes entry as O) is free to fit again, standard is always free.
+--   * GarageEnd: puts the saved look back (the garage screen closed). Also done when the car leaves the bay.
+-- Old actions Paint / BuyTune / BuyLook still work and go through GarageFit.
+local function garageZone()
+	local d = workspace.Town:FindFirstChild("Dealership")
+	local ps = d and d:FindFirstChild("PaintShop")
+	return ps and ps:FindFirstChild("PaintZone")
+end
+local function inBay(car, extra)
+	local zone = garageZone()
+	if not zone or not car.PrimaryPart then return true end
+	local l = zone.CFrame:PointToObjectSpace(car.PrimaryPart.Position)
+	return math.abs(l.X) <= zone.Size.X / 2 + (extra or 2) and math.abs(l.Z) <= zone.Size.Z / 2 + (extra or 2)
+end
+local function garageCar(player)
 	local car = carOf(player)
-	if not car or not car.PrimaryPart then return false, "Drive your own car into the paint bay first." end
-	if car:GetAttribute("TestDrive") then return false, "You can't paint a test-drive car." end
-	local zone = workspace.Town:FindFirstChild("Dealership") and workspace.Town.Dealership:FindFirstChild("PaintShop") and workspace.Town.Dealership.PaintShop:FindFirstChild("PaintZone")
-	if zone then
-		local l = zone.CFrame:PointToObjectSpace(car.PrimaryPart.Position)
-		if math.abs(l.X) > zone.Size.X / 2 + 2 or math.abs(l.Z) > zone.Size.Z / 2 + 2 then return false, "Drive your car into the yellow paint bay first." end
-	end
-	local vip = player:GetAttribute("VIP") == true
-	if c.vip and not vip then return false, "That colour is for VIP players." end
-	local cost = vip and 0 or Paints.PRICE
-	local money = player:GetAttribute("Money") or 0
-	if money < cost then return false, "A new paint job costs $" .. cost .. "." end
-	if cost > 0 then player:SetAttribute("Money", money - cost) end
+	if not car or not car.PrimaryPart then return nil, "Drive your own car into the garage bay first." end
+	if car:GetAttribute("TestDrive") then return nil, "You can't change a test-drive car." end
 	local id = car:GetAttribute("PlayerCarId")
-	local t = paintsOf(player)
-	t[id] = key
-	player:SetAttribute("CarPaints", HttpService:JSONEncode(t))
-	Paints.apply(car, c.color)
-	return true, "Fresh paint! Your car is now " .. key:lower() .. "."
+	if not id or not (Catalogue.owned(player:GetAttribute("OwnedCars"))[id] or isCreator(player)) then return nil, "You can only change your own cars." end
+	if not inBay(car) then return nil, "Drive your car into the yellow garage bay first." end
+	return car, id
+end
+local function parseMod(arg)
+	local kind, value = string.match(tostring(arg), "^([RUWPSXFCETGBNHLMKQA]):(.*)$")
+	if not kind then return nil end
+	if kind == "P" or kind == "C" then return kind, value end
+	-- (4 Dec) the player's own colour for rims / glow / headlights / smoke
+	if CarLooks.CUSTOM[kind] and CarLooks.isHex(value) then return kind, value:lower() end
+	local n = tonumber(value)
+	if not n then return nil end
+	return kind, math.floor(n)
+end
+local function partName(k)
+	for _, p in Tuning.PARTS do if p.key == k then return p.name end end
+	return k
 end
 
--- (24 Nov) tuning shop: buy the next level of one upgrade (E/T/G/B) for the car you're sitting in, in the garage bay
+-- the saved paint + looks back on the car (after a preview)
+local function savedLook(player, car, id)
+	local pk = paintsOf(player)[id]
+	if pk and Paints.ByKey[pk] then Paints.apply(car, Paints.ByKey[pk].color) else Paints.restore(car) end
+	local t = Tuning.of(player, id)
+	local plate = CarLooks.of(t).P ~= "" and (car:GetAttribute("ShownPlate") or "") or ""
+	CarLooks.apply(car, t, plate)
+end
+
+local previewing = {} -- [player] = the car showing a preview
+local lastPreview = {}
+local function preview(player, arg)
+	local car, id = garageCar(player)
+	if not car then return false, id end
+	local kind, value = parseMod(arg)
+	if not kind or Tuning.PARTS and CarLooks.TUNE_KEYS[kind] then return false, "Pick a look." end
+	if lastPreview[player] and os.clock() - lastPreview[player] < 0.15 then task.wait(0.15) end
+	lastPreview[player] = os.clock()
+	local t = Tuning.of(player, id)
+	-- start from the saved look each time, then change just this one thing
+	local pk = paintsOf(player)[id]
+	if kind == "C" then
+		if value == "Factory" then Paints.restore(car)
+		elseif Paints.ByKey[value] then Paints.apply(car, Paints.ByKey[value].color)
+		else return false, "Pick a colour." end
+	elseif pk and Paints.ByKey[pk] then Paints.apply(car, Paints.ByKey[pk].color)
+	else Paints.restore(car) end
+	previewing[player] = car
+	local pt = table.clone(t)
+	local plate = CarLooks.of(t).P ~= "" and (car:GetAttribute("ShownPlate") or "") or ""
+	if kind == "P" then
+		local clean = CarLooks.cleanPlate(value)
+		pt.P = clean
+		if clean ~= "" then
+			plate = filterPlate(player, clean)
+			if plate == "" then savedLook(player, car, id) return false, "That plate can't be used. Try another." end
+		else
+			plate = ""
+		end
+	elseif kind ~= "C" then
+		local list = CarLooks.list(kind)
+		local own = type(value) == "string" -- (parseMod only lets a real "#rrggbb" through)
+		if not own and (not list or value < 0 or value > #list) then return false, "Pick a look." end
+		if kind == "F" and CarLooks.of(t).U == 0 then return false, "Pick a glow colour first." end
+		local no = (own or value > 0) and CarLooks.cantFit(car, kind)
+		if no then return false, no end
+		pt[kind] = value
+	end
+	CarLooks.apply(car, pt, plate)
+	if kind == "X" and value > 0 and not car:FindFirstChild("Spoiler") then
+		savedLook(player, car, id)
+		return false, "This car can't take a spoiler."
+	end
+	return true, ""
+end
+
+local function endPreview(player)
+	local car = previewing[player]
+	previewing[player] = nil
+	if car and car.Parent then
+		local id = car:GetAttribute("PlayerCarId")
+		if id then savedLook(player, car, id) end
+	end
+	return true, ""
+end
+
 local lastTune = {}
-local function buyTune(player, part)
-	local ok = false
-	for _, p in Tuning.PARTS do if p.key == part then ok = true end end
-	if not ok then return false, "Pick an upgrade." end
-	if lastTune[player] and os.clock() - lastTune[player] < 0.5 then return false, "One moment..." end
+local function fit(player, arg)
+	if lastTune[player] and os.clock() - lastTune[player] < 0.4 then return false, "One moment..." end
 	lastTune[player] = os.clock()
 	if player:GetAttribute("DataStatus") ~= "Loaded" then return false, "Your progress isn't loaded yet. Try again soon." end
-	local car = carOf(player)
-	if not car or not car.PrimaryPart then return false, "Drive your own car into the garage bay first." end
-	if car:GetAttribute("TestDrive") then return false, "You can't upgrade a test-drive car." end
-	local id = car:GetAttribute("PlayerCarId")
-	if not id or not (Catalogue.owned(player:GetAttribute("OwnedCars"))[id] or isCreator(player)) then return false, "You can only upgrade your own cars." end
-	local zone = workspace.Town:FindFirstChild("Dealership") and workspace.Town.Dealership:FindFirstChild("PaintShop") and workspace.Town.Dealership.PaintShop:FindFirstChild("PaintZone")
-	if zone then
-		local l = zone.CFrame:PointToObjectSpace(car.PrimaryPart.Position)
-		if math.abs(l.X) > zone.Size.X / 2 + 2 or math.abs(l.Z) > zone.Size.Z / 2 + 2 then return false, "Drive your car into the yellow garage bay first." end
-	end
-	local all = Tuning.decode(player:GetAttribute("CarTunes"))
-	local t = Tuning.clean(all[id])
-	local level = t[part] + 1
-	if level > Tuning.MAX then return false, "That's already maxed out." end
-	local price = Tuning.price(id, level)
-	local money = player:GetAttribute("Money") or 0
-	if money < price then return false, "You need $" .. tostring(price - money) .. " more." end
-	player:SetAttribute("Money", money - price)
-	t[part] = level
-	all[id] = t
-	player:SetAttribute("CarTunes", HttpService:JSONEncode(all))
-	Tuning.apply(car, id, t)
-	local name = part
-	for _, p in Tuning.PARTS do if p.key == part then name = p.name end end
-	return true, name .. " level " .. level .. " fitted!"
-end
-
--- (24 Nov) tuning shop part 2: looks. arg = "R:3" (rim colour 3), "U:0" (underglow off), "W:2", "P:ABC 123".
--- Going back to standard is free. Same checks as upgrades: own car, in the garage bay, money, rate limit.
-local function buyLook(player, arg)
-	-- (25 Nov) also X = spoiler, F = glow effect
-	local kind, value = string.match(tostring(arg), "^([RUWPSXF]):(.*)$")
+	local car, id = garageCar(player)
+	if not car then return false, id end
+	local kind, value = parseMod(arg)
 	if not kind then return false, "Pick a look." end
-	if lastTune[player] and os.clock() - lastTune[player] < 0.5 then return false, "One moment..." end
-	lastTune[player] = os.clock()
-	if player:GetAttribute("DataStatus") ~= "Loaded" then return false, "Your progress isn't loaded yet. Try again soon." end
-	local car = carOf(player)
-	if not car or not car.PrimaryPart then return false, "Drive your own car into the garage bay first." end
-	if car:GetAttribute("TestDrive") then return false, "You can't change a test-drive car." end
-	local id = car:GetAttribute("PlayerCarId")
-	if not id or not (Catalogue.owned(player:GetAttribute("OwnedCars"))[id] or isCreator(player)) then return false, "You can only change your own cars." end
-	local zone = workspace.Town:FindFirstChild("Dealership") and workspace.Town.Dealership:FindFirstChild("PaintShop") and workspace.Town.Dealership.PaintShop:FindFirstChild("PaintZone")
-	if zone then
-		local l = zone.CFrame:PointToObjectSpace(car.PrimaryPart.Position)
-		if math.abs(l.X) > zone.Size.X / 2 + 2 or math.abs(l.Z) > zone.Size.Z / 2 + 2 then return false, "Drive your car into the yellow garage bay first." end
-	end
 	local all = Tuning.decode(player:GetAttribute("CarTunes"))
 	local t = Tuning.clean(all[id])
+	local paints = paintsOf(player)
+	local owned = CarLooks.owned(t, paints[id])
+	local money = player:GetAttribute("Money") or 0
+	local function pay(price)
+		if price > 0 and money < price then return false end
+		if price > 0 then player:SetAttribute("Money", money - price) end
+		return true
+	end
+	local function save()
+		t.O = CarLooks.ownedString(owned)
+		all[id] = t
+		player:SetAttribute("CarTunes", HttpService:JSONEncode(all))
+	end
+
+	-- performance levels: pick any level you own for free; the next one up is bought
+	if CarLooks.TUNE_KEYS[kind] then
+		local lv = math.clamp(value, 0, Tuning.MAX)
+		local have = 0
+		for l = 1, Tuning.MAX do if owned[kind .. l] then have = l end end
+		if lv == t[kind] then return false, "Your car already has that." end
+		if lv > have + 1 then return false, "Buy level " .. (have + 1) .. " first." end
+		local price = lv > have and Tuning.price(id, lv) or 0
+		if not pay(price) then return false, "You need $" .. tostring(price - money) .. " more." end
+		t[kind] = lv
+		for l = 1, lv do owned[kind .. l] = true end
+		save()
+		Tuning.apply(car, id, t)
+		if lv == 0 then return true, partName(kind) .. " back to stock (you still own your upgrades)." end
+		if price > 0 then return true, partName(kind) .. " level " .. lv .. " fitted!" end
+		return true, partName(kind) .. " set to level " .. lv .. " (owned, free)."
+	end
+
+	-- paint
+	if kind == "C" then
+		local key = value
+		if type(key) == "string" and key:sub(1, 1) == "#" then key = key:lower() end
+		local price, why = CarLooks.cost(player, "C", key)
+		if why then return false, why end
+		local cur = paints[id] or "Factory"
+		if cur == key then return false, "Your car is already that colour." end
+		if owned["C:" .. key] then price = 0 end
+		if not pay(price) then return false, "You need $" .. tostring(price - money) .. " more." end
+		local hadPaint = owned["C:" .. key]
+		if key ~= "Factory" then owned["C:" .. key] = true end
+		paints[id] = key ~= "Factory" and key or nil
+		player:SetAttribute("CarPaints", HttpService:JSONEncode(paints))
+		save()
+		previewing[player] = nil
+		savedLook(player, car, id)
+		if key == "Factory" then return true, "Factory paint back on." end
+		return true, (price > 0 and "Fresh paint! " or hadPaint and "Your colour, free. " or "Fresh paint (free)! ") .. "Your car is now " .. Paints.name(key) .. "."
+	end
+
+	-- looks: rims, underglow, glow effect, tint, plate, plate style, spoiler
 	local now = CarLooks.of(t)
 	local new, shown
 	if kind == "P" then
@@ -459,44 +551,75 @@ local function buyLook(player, arg)
 			if shown == "" then return false, "That plate can't be used. Try another." end
 		end
 	else
-		new = math.floor(tonumber(value) or -1)
-		local list = kind == "R" and CarLooks.RIMS or kind == "U" and CarLooks.GLOWS or kind == "S" and CarLooks.PLATES
-			or kind == "X" and CarLooks.WINGS or kind == "F" and CarLooks.GLOW_FX or CarLooks.TINTS
-		if new < 0 or new > #list then return false, "Pick a look." end
+		new = value
+		local list = CarLooks.list(kind)
+		local own = type(new) == "string"
+		if not own and (not list or new < 0 or new > #list) then return false, "Pick a look." end
 		if kind == "F" and now.U == 0 then return false, "Fit an underglow first." end
 		if kind == "F" and new == 0 then new = 1 end
-		if kind == "R" and list[new] and list[new].vip and player:GetAttribute("VIP") ~= true then return false, "That colour is for VIPs." end
-		if list[new] and list[new].pass and not CarLooks.unlocked(player, kind, list[new]) then return false, "Unlock it in the Season Pass first." end
-		if kind == "R" and new > 0 and #CarLooks.rims(car) == 0 then return false, "This car's wheels can't be changed." end
+		local no = (own or new > 0) and CarLooks.cantFit(car, kind)
+		if no then return false, no end
 	end
 	if now[kind] == new or (kind == "F" and new == 1 and now.F == 0) then return false, "Your car already has that." end
-	local price = (new == 0 or new == "" or (kind == "F" and new == 1)) and 0 or CarLooks.price(kind, new)
-	if kind == "R" and player:GetAttribute("VIP") == true and CarLooks.RIMS[new] and CarLooks.RIMS[new].vip then price = 0 end
-	-- Season Pass colours are free to fit once unlocked
-	local entry = (kind == "R" and CarLooks.RIMS[new]) or (kind == "U" and CarLooks.GLOWS[new]) or nil
-	if entry and entry.pass then price = 0 end
-	local money = player:GetAttribute("Money") or 0
-	if money < price then return false, "You need $" .. tostring(price - money) .. " more." end
-	if price > 0 then player:SetAttribute("Money", money - price) end
+	local price, why = CarLooks.cost(player, kind, new)
+	if why then return false, why end
+	local key = CarLooks.key(kind, new)
+	local free = new == 0 or new == "" or owned[key]
+	if free then price = 0 end
+	if not pay(price) then return false, "You need $" .. tostring(price - money) .. " more." end
+	local hadKey = owned[key]
+	if new ~= 0 and new ~= "" then owned[key] = true end
 	t[kind] = new
-	all[id] = t
-	player:SetAttribute("CarTunes", HttpService:JSONEncode(all))
-	local plate = now.P
-	if kind == "P" then plate = shown or "" else plate = plate ~= "" and filterPlate(player, plate) or "" end
-	CarLooks.apply(car, t, plate)
+	save()
+	if kind == "P" then car:SetAttribute("ShownPlate", shown or "") end
+	previewing[player] = nil
+	savedLook(player, car, id)
 	if kind == "X" and new > 0 and not car:FindFirstChild("Spoiler") then
-		-- this car's shape has nowhere to put one: give the money back
-		t.X = 0 all[id] = t
-		player:SetAttribute("CarTunes", HttpService:JSONEncode(all))
+		-- this car's shape has nowhere to put one: undo, and give the money back
+		t.X = now.X
+		if not hadKey then owned[key] = nil end
+		save()
 		if price > 0 then player:SetAttribute("Money", (player:GetAttribute("Money") or 0) + price) end
+		savedLook(player, car, id)
 		return false, "This car can't take a spoiler."
 	end
-	if kind == "U" and new == 0 then return true, "Underglow off." end
-	if kind == "F" then return true, CarLooks.GLOW_FX[new].name .. " glow on!" end
-	if kind == "X" then return true, new == 0 and "Spoiler taken off." or CarLooks.WINGS[new].name .. " fitted!" end
-	if new == 0 or new == "" then return true, CarLooks.NAME[kind] .. " back to standard." end
-	return true, CarLooks.NAME[kind] .. " fitted!"
+	local name = CarLooks.NAME[kind]
+	if kind == "U" and new == 0 then return true, "Underglow off (you still own your colours)." end
+	if kind == "X" and new == 0 then return true, "Spoiler off (you still own it)." end
+	if new == 0 or new == "" then return true, name .. " back to standard." end
+	if kind == "F" then name = CarLooks.GLOW_FX[new].name .. " glow" end
+	if kind == "X" then name = CarLooks.WINGS[new].name .. " spoiler" end
+	if (kind == "R" or kind == "U") and type(new) == "string" then name = "Own colour " .. CarLooks.NAME[kind]:lower() end
+	if ("NHLMKQA"):find(kind, 1, true) then
+		local e = CarLooks.entry(kind, new)
+		name = e.name .. " " .. CarLooks.NAME[kind]:lower()
+		if kind == "K" then name = "Exhaust " .. e.name:lower() end
+		if kind == "A" then name = e.name .. " exhaust" end
+	end
+	return true, name .. ((price > 0 or not hadKey) and " fitted!" or " fitted (you own it, free).")
 end
+
+-- drove off with a preview showing: put the saved look back
+task.spawn(function()
+	while true do
+		task.wait(1.5)
+		for p, car in previewing do
+			if not p.Parent or not car.Parent then previewing[p] = nil
+			elseif not inBay(car, 12) then endPreview(p) end
+		end
+	end
+end)
+Players.PlayerRemoving:Connect(function(p) previewing[p] = nil; lastPreview[p] = nil; lastTune[p] = nil end)
+
+-- old action names
+local function paint(player, key) return fit(player, "C:" .. tostring(key)) end
+local function buyTune(player, part)
+	local car = carOf(player)
+	local id = car and car:GetAttribute("PlayerCarId")
+	local cur = id and Tuning.of(player, id)[part] or 0
+	return fit(player, tostring(part) .. ":" .. tostring((cur or 0) + 1))
+end
+local function buyLook(player, arg) return fit(player, arg) end
 
 -- test drives end after TEST_SECONDS, and only then (20 Nov, creator: getting out, resetting the car or
 -- respawning must not end it; if you respawn you're put back in the car)
@@ -596,6 +719,7 @@ end
 remote.OnServerInvoke = function(player, action, id)
 	if type(action) ~= "string" then return false, "" end
 	if action == "List" then return player:GetAttribute("OwnedCars") or "" end
+	if action == "GarageEnd" then return endPreview(player) end -- (2 Dec) no argument needed
 	if type(id) ~= "string" then return false, "" end
 	if action == "Drive" then return bringOut(player, id, "here") end
 	-- (2026-11-17) the free-car kiosk at the spawn: claim a starter car (if needed) and bring it to the pickup bays
@@ -632,6 +756,9 @@ remote.OnServerInvoke = function(player, action, id)
 	if action == "Paint" then return paint(player, id) end
 	if action == "BuyTune" then return buyTune(player, id) end
 	if action == "BuyLook" then return buyLook(player, id) end
+	if action == "GaragePreview" then return preview(player, id) end
+	if action == "GarageFit" then return fit(player, id) end
+	if action == "GarageEnd" then return endPreview(player) end
 	if action == "PutAway" then
 		local c = carOf(player)
 		if c then c:Destroy() return true, "Car put away." end

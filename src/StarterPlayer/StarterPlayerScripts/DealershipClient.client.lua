@@ -77,7 +77,7 @@ end
 local gui = Instance.new("ScreenGui")
 gui.Name = "DealershipGui"
 gui.ResetOnSpawn = false
-gui.DisplayOrder = 7
+gui.DisplayOrder = 10 -- (2 Dec) above the side buttons (the Jobs button showed on top of the garage tabs)
 gui.Parent = player:WaitForChild("PlayerGui")
 local function corner(o, r) local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 10); c.Parent = o end
 local function label(parent, props)
@@ -103,15 +103,25 @@ local function button(parent, text, col, props)
 	corner(b, 10)
 	return b
 end
+-- (4 Dec, creator's phone screenshots: "the bottom part sort of can't be seen fully") panels are sized to the
+-- part of the screen this ScreenGui really has: below the Roblox top bar and inside the phone's safe area
+-- (the camera's ViewportSize counts the top bar too, which pushed the bottom off the screen).
+gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+local function screenArea()
+	local a = gui.AbsoluteSize
+	if a.X < 50 or a.Y < 50 then a = workspace.CurrentCamera.ViewportSize - Vector2.new(0, 58) end
+	return a
+end
 local function fitPanel(panel, w, h)
 	local sc = Instance.new("UIScale")
 	sc.Parent = panel
 	local function fit()
-		local vs = workspace.CurrentCamera.ViewportSize
-		local s = math.clamp(math.min((vs.X - 90) / w, (vs.Y - 70) / h), 0.45, 1)
+		local vs = screenArea()
+		local s = math.clamp(math.min((vs.X - 90) / w, (vs.Y - 16) / h), 0.45, 1)
 		sc.Scale = s
-		panel.Position = UDim2.fromOffset(72, math.max(10, math.floor((vs.Y - h * s) / 2)))
+		panel.Position = UDim2.fromOffset(72, math.max(6, math.floor((vs.Y - h * s) / 2)))
 	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
 	fit()
 end
@@ -587,93 +597,100 @@ do
 	end)
 end
 
----------------------------------------------------------------- the paint picker
-local PW, PH = 420, 380
+---------------------------------------------------------------- the garage (paint / tune / looks)
+-- (2 Dec rebuild, creator: "the player can see their car while editing", "preview the mod ... instead of having to
+-- purchase it each time", "once they purchase a mod, they should not need to purchase it again")
+--   * the panel sits on the left; the camera turns to show your car on the right (drag to look round it);
+--     the other buttons are hidden while the garage is open
+--   * tapping anything shows it on your car straight away (server GaragePreview: nothing is paid or saved)
+--   * one button at the bottom: BUY $x (first time), FIT (owned or free), FITTED (already on)
+--   * closing the garage puts your saved look back (GarageEnd)
+local HttpService = game:GetService("HttpService")
+local Tuning = require(CarSystem:WaitForChild("Tuning"))
+local CarLooks = require(CarSystem:WaitForChild("CarLooks"))
+local GREEN = Color3.fromRGB(40, 150, 80)
+local GREY = Color3.fromRGB(70, 74, 88)
+local SOFT = Color3.fromRGB(190, 200, 220)
+local BAD = Color3.fromRGB(255, 140, 120)
+local GOOD = Color3.fromRGB(110, 230, 130)
+local TOUCH_UI = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) or workspace:GetAttribute("ForceTouchUI") == true
+
+local PW, PH = 380, 372
 local pp = Instance.new("Frame")
 pp.Name = "PaintPicker"
 pp.Size = UDim2.fromOffset(PW, PH)
 pp.BackgroundColor3 = DARK
-pp.BackgroundTransparency = 0.04
+pp.BackgroundTransparency = 0.06
 pp.Visible = false
 pp.Parent = gui
 corner(pp, 14)
 local st2 = Instance.new("UIStroke"); st2.Color = GOLD; st2.Transparency = 0.4; st2.Thickness = 2; st2.Parent = pp
-fitPanel(pp, PW, PH)
--- (24 Nov) the paint shop became the garage: tabs Paint / Performance (tuning shop part 1)
-label(pp, { Position = UDim2.fromOffset(16, 10), Size = UDim2.fromOffset(110, 30), Font = Enum.Font.GothamBlack, TextSize = 20, TextColor3 = GOLD, Text = "GARAGE" })
-local ppClose = button(pp, "X", Color3.fromRGB(70, 74, 88), { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 10), Size = UDim2.fromOffset(36, 32) })
-local costL = label(pp, { Position = UDim2.fromOffset(16, 42), Size = UDim2.new(1, -32, 0, 20), Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = Color3.fromRGB(190, 200, 220) })
-local grid = Instance.new("Frame")
-grid.BackgroundTransparency = 1
-grid.Position = UDim2.fromOffset(16, 70)
-grid.Size = UDim2.new(1, -32, 0, 250)
-grid.Parent = pp
-local gl = Instance.new("UIGridLayout"); gl.CellSize = UDim2.fromOffset(58, 52); gl.CellPadding = UDim2.fromOffset(6, 8); gl.SortOrder = Enum.SortOrder.LayoutOrder; gl.Parent = grid
-local ppStatus = label(pp, { Position = UDim2.fromOffset(16, 330), Size = UDim2.new(1, -32, 0, 40), Font = Enum.Font.GothamMedium, TextSize = 14, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top })
-local swatches = {}
-for i, c in Paints.List do
-	local b = Instance.new("TextButton")
-	b.Name = c.key
-	b.LayoutOrder = i
-	b.BackgroundColor3 = c.color
-	b.Text = ""
-	b.AutoButtonColor = true
-	b.Parent = grid
-	corner(b, 10)
-	local s = Instance.new("UIStroke"); s.Color = Color3.new(1, 1, 1); s.Transparency = 0.6; s.Thickness = 2; s.Parent = b
-	local crown = label(b, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextSize = 18, Text = c.vip and "👑" or "" })
-	swatches[c.key] = { b = b, c = c, crown = crown }
-	b.Activated:Connect(function()
-		if c.vip and player:GetAttribute("VIP") ~= true then
-			ppStatus.Text = c.key .. " is a VIP colour. Get VIP in the Shop!"
-			ppStatus.TextColor3 = GOLD
-			return
-		end
-		ppStatus.Text = "Painting..."
-		local ok, text = call("Paint", c.key)
-		ppStatus.Text = text or ""
-		ppStatus.TextColor3 = ok and Color3.fromRGB(110, 230, 130) or Color3.fromRGB(255, 140, 120)
-	end)
+do -- left side of the screen, as big as fits
+	local sc = Instance.new("UIScale")
+	sc.Parent = pp
+	local function fit()
+		local vs = screenArea()
+		local k = math.clamp(math.min((vs.X * 0.5) / PW, (vs.Y - 12) / PH), 0.5, 1.15)
+		sc.Scale = k
+		pp.Position = UDim2.fromOffset(12, math.max(4, math.floor((vs.Y - PH * k) / 2)))
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+	fit()
 end
-local showTab, perf, refreshPerf, curTab -- (24 Nov) set up further down, used by openPaint
-local function openPaint()
-	local vip = player:GetAttribute("VIP") == true
-	costL.Text = vip and "VIP: every paint job is free, plus 6 special colours 👑" or ("Each paint job: " .. money(Paints.PRICE) .. "   •   👑 = VIP colours")
-	ppStatus.Text = "Park your car in the yellow bay, then pick a colour."
-	ppStatus.TextColor3 = Color3.fromRGB(190, 200, 220)
-	for _, s in swatches do s.b.BackgroundTransparency = (s.c.vip and not vip) and 0.45 or 0 end
-	pp.Visible = true
-	if showTab then showTab(curTab or "Paint") end
-end
-ppClose.Activated:Connect(function() pp.Visible = false end)
+label(pp, { Position = UDim2.fromOffset(14, 10), Size = UDim2.fromOffset(100, 30), Font = Enum.Font.GothamBlack, TextSize = 20, TextColor3 = GOLD, Text = "GARAGE" })
+local ppClose = button(pp, "X", GREY, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 10), Size = UDim2.fromOffset(34, 30) })
+local tabPaint = button(pp, "🎨 Paint", GREY, { Position = UDim2.fromOffset(106, 10), Size = UDim2.fromOffset(72, 30), TextSize = 13 })
+local tabPerf = button(pp, "⚙️ Tune", GREY, { Position = UDim2.fromOffset(182, 10), Size = UDim2.fromOffset(66, 30), TextSize = 13 })
+local tabLooks = button(pp, "✨ Looks", GREY, { Position = UDim2.fromOffset(252, 10), Size = UDim2.fromOffset(72, 30), TextSize = 13 })
+local carL = label(pp, { Position = UDim2.fromOffset(14, 44), Size = UDim2.new(1, -28, 0, 18), Font = Enum.Font.GothamMedium, TextSize = 13, TextColor3 = SOFT, TextTruncate = Enum.TextTruncate.AtEnd })
+local body = Instance.new("Frame")
+body.BackgroundTransparency = 1
+body.Position = UDim2.fromOffset(12, 66)
+body.Size = UDim2.new(1, -24, 0, 230)
+body.Parent = pp
+local ppStatus = label(pp, { Position = UDim2.fromOffset(14, 302), Size = UDim2.new(1, -170, 0, 60), Font = Enum.Font.GothamMedium, TextSize = 13, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Center, TextColor3 = SOFT })
+local action = button(pp, "", GREEN, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -12, 1, -12), Size = UDim2.fromOffset(146, 54), TextSize = 16, TextWrapped = true })
 
----------------------------------------------------------------- (24 Nov) Performance tab: engine, turbo, tyres, brakes
-local Tuning = require(CarSystem:WaitForChild("Tuning"))
-local tabPaint = button(pp, "🎨 Paint", Color3.fromRGB(70, 74, 88), { Position = UDim2.fromOffset(124, 12), Size = UDim2.fromOffset(78, 30), TextSize = 14 })
-local tabPerf = button(pp, "⚙️ Tune", Color3.fromRGB(70, 74, 88), { Position = UDim2.fromOffset(206, 12), Size = UDim2.fromOffset(74, 30), TextSize = 14 })
-local tabLooks = button(pp, "✨ Looks", Color3.fromRGB(70, 74, 88), { Position = UDim2.fromOffset(284, 12), Size = UDim2.fromOffset(78, 30), TextSize = 14 })
-perf = Instance.new("Frame")
-perf.Name = "Performance"
-perf.BackgroundTransparency = 1
-perf.Position = UDim2.fromOffset(16, 46)
-perf.Size = UDim2.new(1, -32, 0, 282)
-perf.Visible = false
-perf.Parent = pp
-local carL = label(perf, { Size = UDim2.new(1, 0, 0, 20), Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = Color3.fromRGB(190, 200, 220) })
-local rows = {}
-local armed -- the upgrade waiting for its second tap
+---------------------------------------------------------------- state
 local function myCar()
 	local f = workspace:FindFirstChild("PlayerCars")
 	return f and f:FindFirstChild("PlayerCar_" .. player.Name)
 end
--- (25 Nov) a quick sparkle round the car when something is fitted (your screen only)
+local function carId()
+	local car = myCar()
+	if not car or car:GetAttribute("TestDrive") then return nil end
+	return car:GetAttribute("PlayerCarId")
+end
+local function paints()
+	local ok, t = pcall(function() return HttpService:JSONDecode(player:GetAttribute("CarPaints") or "{}") end)
+	return (ok and type(t) == "table") and t or {}
+end
+local function tuneOf(id) return Tuning.clean(Tuning.decode(player:GetAttribute("CarTunes"))[id]) end
+local function ownedOf(id) return CarLooks.owned(tuneOf(id), paints()[id]) end
+-- what's on the car now (saved), for one kind
+local function fitted(id, kind)
+	if kind == "C" then return paints()[id] or "Factory" end
+	local t = tuneOf(id)
+	if CarLooks.TUNE_KEYS[kind] then return t[kind] end
+	local v = CarLooks.of(t)[kind]
+	if kind == "F" and v == 0 then v = 1 end
+	return v
+end
+
+local sel = nil -- { kind =, value =, what = } the thing being looked at
+local curTab = "Paint"
+local busy = false
+local refresh -- set further down
+
+-- a quick sparkle round the car when something new is bought (your screen only)
 local function celebrate(colour)
 	local car = myCar()
 	local ch = car and car.PrimaryPart
 	if not ch then return end
-	local a = Instance.new("Attachment")
-	a.Position = Vector3.new(0, 1.5, 0)
-	a.Parent = ch
+	local at = Instance.new("Attachment")
+	at.Position = Vector3.new(0, 1.5, 0)
+	at.Parent = ch
 	local e = Instance.new("ParticleEmitter")
 	e.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 	e.Color = ColorSequence.new(colour or Color3.fromRGB(255, 210, 90), Color3.new(1, 1, 1))
@@ -683,324 +700,803 @@ local function celebrate(colour)
 	e.Speed = NumberRange.new(6, 12)
 	e.SpreadAngle = Vector2.new(180, 180)
 	e.Rate = 0
-	e.Parent = a
+	e.Parent = at
 	e:Emit(45)
-	local s = Instance.new("Sound")
-	s.SoundId = "rbxasset://sounds/electronicpingshort.wav"
-	s.Volume = 0.5
-	s.Parent = a
-	s:Play()
-	game:GetService("Debris"):AddItem(a, 2)
+	local snd = Instance.new("Sound")
+	snd.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+	snd.Volume = 0.5
+	snd.Parent = at
+	snd:Play()
+	game:GetService("Debris"):AddItem(at, 2)
 end
-local function pct(x) return "+" .. math.floor((x - 1) * 100 + 0.5) .. "%" end
+
+local function say(text, col)
+	ppStatus.Text = text or ""
+	ppStatus.TextColor3 = col or SOFT
+end
+
+-- the price / state of the selected thing, for the big button
+local function selState()
+	local id = carId()
+	if not id or not sel then return nil end
+	local k, v = sel.kind, sel.value
+	local owned = ownedOf(id)
+	if CarLooks.TUNE_KEYS[k] then
+		local cur = fitted(id, k)
+		local have = 0
+		for l = 1, Tuning.MAX do if owned[k .. l] then have = l end end
+		if v == cur then return { state = "fitted" } end
+		if v <= have then return { state = "free", owned = v > 0 } end
+		if v > have + 1 then return { state = "locked", why = "Buy level " .. (have + 1) .. " first." } end
+		return { state = "buy", price = Tuning.price(id, v) }
+	end
+	local cur = fitted(id, k)
+	if k == "P" then cur = CarLooks.of(tuneOf(id)).P end
+	if v == cur then return { state = "fitted" } end
+	local price, why = CarLooks.cost(player, k, v)
+	if (type(v) == "number" and v > 0) or (type(v) == "string" and CarLooks.CUSTOM[k]) then why = why or CarLooks.cantFit(myCar(), k) end
+	if why then return { state = "locked", why = why } end
+	if owned[CarLooks.key(k, v)] then return { state = "free", owned = true } end
+	if price <= 0 then return { state = "free" } end
+	return { state = "buy", price = price }
+end
+
+local function refreshAction()
+	local st = selState()
+	action.Active, action.AutoButtonColor = true, true
+	if not carId() then
+		action.Text, action.BackgroundColor3 = "NO CAR", GREY
+		action.Active, action.AutoButtonColor = false, false
+	elseif not st then
+		action.Text, action.BackgroundColor3 = "PICK ONE", GREY
+		action.Active, action.AutoButtonColor = false, false
+	elseif st.state == "fitted" then
+		action.Text, action.BackgroundColor3 = "✓ FITTED", GREY
+		action.Active, action.AutoButtonColor = false, false
+	elseif st.state == "locked" then
+		action.Text, action.BackgroundColor3 = "🔒 LOCKED", GREY
+		action.Active, action.AutoButtonColor = false, false
+	elseif st.state == "free" then
+		action.Text = st.owned and "FIT\n(owned)" or "FIT\n(free)"
+		action.BackgroundColor3 = GREEN
+	else
+		local cash = player:GetAttribute("Money") or 0
+		if cash >= st.price then
+			action.Text, action.BackgroundColor3 = "BUY\n" .. money(st.price), GREEN
+		else
+			action.Text, action.BackgroundColor3 = "NEED\n" .. money(st.price), Color3.fromRGB(120, 70, 70)
+			action.Active, action.AutoButtonColor = false, false
+		end
+	end
+end
+
+-- pick something: show it on the car (looks + paint) and say what it costs
+local function choose(kind, value, what)
+	local id = carId()
+	if not id then say("Drive your own car into the yellow bay first.", GOLD) return end
+	sel = { kind = kind, value = value, what = what }
+	refresh()
+	local st = selState()
+	local line = what
+	if st then
+		if st.state == "fitted" then line = what .. " is on your car."
+		elseif st.state == "locked" then line = what .. ": " .. st.why
+		elseif st.state == "free" then line = what .. (st.owned and " - you own this, fitting it is free." or " - free for you.")
+		else line = what .. " - " .. money(st.price) .. ". Have a look, then press BUY." end
+	end
+	say(line, st and st.state == "locked" and GOLD or SOFT)
+	if not CarLooks.TUNE_KEYS[kind] then
+		task.spawn(function()
+			local ok, text = call("GaragePreview", kind .. ":" .. tostring(value))
+			if not ok and text and text ~= "" and sel and sel.kind == kind and sel.value == value then say(text, BAD) end
+		end)
+	end
+end
+
+action.Activated:Connect(function()
+	if busy or not sel or not action.Active then return end
+	local st = selState()
+	if not st or st.state == "fitted" or st.state == "locked" then return end
+	busy = true
+	say("Fitting...", SOFT)
+	local ok, text = call("GarageFit", sel.kind .. ":" .. tostring(sel.value))
+	busy = false
+	if ok and st.state == "buy" then celebrate() end
+	say(text or "", ok and GOOD or BAD)
+	refresh()
+end)
+
+---------------------------------------------------------------- Paint tab
+local paintF = Instance.new("Frame")
+paintF.BackgroundTransparency = 1
+paintF.Size = UDim2.fromScale(1, 1)
+paintF.Parent = body
+local pgl = Instance.new("UIGridLayout"); pgl.CellSize = UDim2.fromOffset(52, 44); pgl.CellPadding = UDim2.fromOffset(7, 7); pgl.SortOrder = Enum.SortOrder.LayoutOrder; pgl.Parent = paintF
+local cells = {} -- every option button: { b =, kind =, value =, stroke =, tag = }
+local function cell(parent, order, kind, value, colour, text, what)
+	local b = Instance.new("TextButton")
+	b.Name = tostring(value)
+	b.LayoutOrder = order
+	b.BackgroundColor3 = colour
+	b.Text = text or ""
+	b.TextSize = 11
+	b.Font = Enum.Font.GothamBold
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.TextStrokeTransparency = 0.3
+	b.TextWrapped = true
+	b.AutoButtonColor = true
+	b.Parent = parent
+	corner(b, 9)
+	local stroke = Instance.new("UIStroke"); stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; stroke.Color = Color3.new(1, 1, 1); stroke.Transparency = 0.6; stroke.Thickness = 2; stroke.Parent = b
+	local tag = label(b, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -2, 0, 1), Size = UDim2.fromOffset(18, 14), TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, TextStrokeTransparency = 0.2 })
+	local c = { b = b, kind = kind, value = value, stroke = stroke, tag = tag, what = what }
+	table.insert(cells, c)
+	b.Activated:Connect(function() choose(kind, value, what) end)
+	return c
+end
+cell(paintF, 0, "C", "Factory", Color3.fromRGB(55, 60, 72), "Factory", "Factory paint")
+for i, c in Paints.List do cell(paintF, i, "C", c.key, c.color, nil, c.key .. " paint") end
+
+-- (4 Dec, creator: "players can get any colour for their car at the garage") the ANY COLOUR button opens a
+-- colour picker: drag on the square for shade, on the bar for colour. The car shows it as you go.
+-- (4 Dec, creator: "add the any colour stuff for basically every mod that has colour changes") the same picker
+-- works for paint, rims, underglow, headlights and tyre smoke.
+local anyCells = {} -- [kind] = that kind's ANY cell (its value is the colour's "#rrggbb", or "#custom")
+local ANY_WHAT = { C = "Your own colour", R = "Own colour rims", U = "Own colour underglow", L = "Own colour headlights", M = "Own colour tyre smoke" }
+local pickKind, pickFrom = "C", nil -- what the picker is choosing, and the frame it covers while open
+local pickF = Instance.new("Frame")
+pickF.Name = "ColourPicker"
+pickF.BackgroundTransparency = 1
+pickF.Size = UDim2.fromScale(1, 1)
+pickF.Visible = false
+pickF.Parent = body
+local pH, pS, pV = 0, 1, 1
+local svBox = Instance.new("ImageButton")
+svBox.AutoButtonColor = false
+svBox.Size = UDim2.fromOffset(170, 170)
+svBox.BackgroundColor3 = Color3.new(1, 1, 1)
+svBox.Parent = pickF
+corner(svBox, 8)
+local svHue = Instance.new("UIGradient") -- white -> the hue, left to right
+svHue.Parent = svBox
+local svDark = Instance.new("Frame") -- clear -> black, top to bottom
+svDark.Size = UDim2.fromScale(1, 1)
+svDark.BackgroundColor3 = Color3.new(0, 0, 0)
+svDark.Active = false
+svDark.Parent = svBox
+corner(svDark, 8)
+local dg = Instance.new("UIGradient"); dg.Rotation = 90
+dg.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) })
+dg.Parent = svDark
+local svDot = Instance.new("Frame")
+svDot.AnchorPoint = Vector2.new(0.5, 0.5)
+svDot.Size = UDim2.fromOffset(14, 14)
+svDot.BackgroundTransparency = 1
+svDot.Parent = svBox
+corner(svDot, 7)
+local sdS = Instance.new("UIStroke"); sdS.Color = Color3.new(1, 1, 1); sdS.Thickness = 2; sdS.Parent = svDot
+local hueBar = Instance.new("ImageButton")
+hueBar.AutoButtonColor = false
+hueBar.Position = UDim2.fromOffset(180, 0)
+hueBar.Size = UDim2.fromOffset(26, 170)
+hueBar.BackgroundColor3 = Color3.new(1, 1, 1)
+hueBar.Parent = pickF
+corner(hueBar, 8)
+do
+	local ks = {}
+	for i = 0, 6 do table.insert(ks, ColorSequenceKeypoint.new(i / 6, Color3.fromHSV((i / 6) % 1, 1, 1))) end
+	local hg = Instance.new("UIGradient"); hg.Rotation = 90; hg.Color = ColorSequence.new(ks); hg.Parent = hueBar
+end
+local hueMark = Instance.new("Frame")
+hueMark.AnchorPoint = Vector2.new(0.5, 0.5)
+hueMark.Size = UDim2.new(1, 6, 0, 6)
+hueMark.Position = UDim2.fromScale(0.5, 0)
+hueMark.BackgroundColor3 = Color3.new(1, 1, 1)
+hueMark.Parent = hueBar
+corner(hueMark, 3)
+local swatch = Instance.new("Frame")
+swatch.Position = UDim2.fromOffset(216, 0)
+swatch.Size = UDim2.new(1, -216, 0, 62)
+swatch.Parent = pickF
+corner(swatch, 10)
+local swS = Instance.new("UIStroke"); swS.Color = Color3.new(1, 1, 1); swS.Transparency = 0.5; swS.Thickness = 2; swS.Parent = swatch
+label(pickF, { Position = UDim2.fromOffset(216, 68), Size = UDim2.new(1, -216, 0, 50), Font = Enum.Font.GothamMedium, TextSize = 12, TextWrapped = true, TextColor3 = SOFT,
+	Text = "Drag the square and the bar. Your car shows it." })
+local pickBack = button(pickF, "◀ Back", GREY, { Position = UDim2.fromOffset(216, 128), Size = UDim2.new(1, -216, 0, 40), TextSize = 13 })
+
+local function pickColour() return Color3.fromHSV(pH, pS, pV) end
+local lastSent, sentAt = nil, 0
+local function showPick(send)
+	local col = pickColour()
+	svHue.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromHSV(pH, 1, 1))
+	svDot.Position = UDim2.fromScale(pS, 1 - pV)
+	hueMark.Position = UDim2.fromScale(0.5, pH)
+	swatch.BackgroundColor3 = col
+	local hex = Paints.hex(col)
+	local ac = anyCells[pickKind]
+	if ac then ac.value = hex; ac.b.BackgroundColor3 = col; ac.grad.Enabled = false end
+	if send and hex ~= lastSent and (send == "now" or os.clock() - sentAt > 0.35) then
+		lastSent, sentAt = hex, os.clock()
+		choose(pickKind, hex, ANY_WHAT[pickKind])
+	end
+end
+local dragging = nil -- "sv" | "hue"
+local function dragTo(pos)
+	if dragging == "sv" then
+		local a, s = svBox.AbsolutePosition, svBox.AbsoluteSize
+		pS = math.clamp((pos.X - a.X) / s.X, 0, 1)
+		pV = 1 - math.clamp((pos.Y - a.Y) / s.Y, 0, 1)
+	elseif dragging == "hue" then
+		local a, s = hueBar.AbsolutePosition, hueBar.AbsoluteSize
+		pH = math.clamp((pos.Y - a.Y) / s.Y, 0, 0.999)
+	end
+	showPick(true)
+end
+local function isPress(i) return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch end
+svBox.InputBegan:Connect(function(i) if isPress(i) then dragging = "sv"; dragTo(i.Position) end end)
+hueBar.InputBegan:Connect(function(i) if isPress(i) then dragging = "hue"; dragTo(i.Position) end end)
+UserInputService.InputChanged:Connect(function(i)
+	if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then dragTo(i.Position) end
+end)
+UserInputService.InputEnded:Connect(function(i)
+	if dragging and isPress(i) then dragging = nil; showPick("now") end
+end)
+
+local function openPicker(open, kind, from)
+	if open then
+		pickKind = kind or "C"
+		pickFrom = from or paintF
+	end
+	pickF.Visible = open
+	if pickFrom then pickFrom.Visible = not open end
+	if open then
+		local id = carId()
+		local cur = id and fitted(id, pickKind)
+		local start
+		if pickKind == "C" then
+			start = cur and Paints.ByKey[cur] and Paints.ByKey[cur].color
+		else
+			local e = cur and CarLooks.entry(pickKind, cur)
+			start = e and e.c
+		end
+		local ac = anyCells[pickKind]
+		start = start or (ac and ac.value ~= "#custom" and ac.b.BackgroundColor3) or Color3.fromRGB(200, 30, 30)
+		pH, pS, pV = start:ToHSV()
+		lastSent = nil
+		showPick(false)
+		local price = pickKind == "C" and Paints.PRICE or (CarLooks.PRICE[pickKind] or 0)
+		say("Any colour you like: " .. (player:GetAttribute("VIP") and "free for VIP." or money(price) .. " once you've picked it."))
+	end
+end
+pickBack.Activated:Connect(function() openPicker(false) end)
+
+-- the ANY COLOUR cell (rainbow), last in a grid of colours
+local function anyCell(parent, kind, order, from)
+	local b = Instance.new("TextButton")
+	b.Name = "AnyColour"
+	b.LayoutOrder = order
+	b.BackgroundColor3 = Color3.new(1, 1, 1)
+	b.Text = "ANY"
+	b.TextSize = 11
+	b.Font = Enum.Font.GothamBlack
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.TextStrokeTransparency = 0.2
+	b.Parent = parent
+	corner(b, 9)
+	local ks = {}
+	for i = 0, 6 do table.insert(ks, ColorSequenceKeypoint.new(i / 6, Color3.fromHSV((i / 6) % 1, 0.85, 1))) end
+	local g = Instance.new("UIGradient"); g.Color = ColorSequence.new(ks); g.Parent = b
+	local stroke = Instance.new("UIStroke"); stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; stroke.Color = Color3.new(1, 1, 1); stroke.Transparency = 0.6; stroke.Thickness = 2; stroke.Parent = b
+	local tag = label(b, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -2, 0, 1), Size = UDim2.fromOffset(18, 14), TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, TextStrokeTransparency = 0.2 })
+	local c = { b = b, kind = kind, value = "#custom", stroke = stroke, tag = tag, what = ANY_WHAT[kind], grad = g, any = true }
+	table.insert(cells, c)
+	anyCells[kind] = c
+	b.Activated:Connect(function() openPicker(true, kind, from) end)
+	return c
+end
+anyCell(paintF, "C", #Paints.List + 1, paintF)
+
+---------------------------------------------------------------- Tune tab
+local perf = Instance.new("Frame")
+perf.Name = "Performance"
+perf.BackgroundTransparency = 1
+perf.Size = UDim2.fromScale(1, 1)
+perf.Parent = body
 local WORD = { E = "Top speed", T = "Power", G = "Grip", B = "Braking" }
+local function pct(x) return "+" .. math.floor((x - 1) * 100 + 0.5) .. "%" end
 local function value(key, id, lv)
-	-- what this level gives, in plain words
-	if key == "E" then return tostring(math.floor(Tuning.numbers(id, { E = lv, T = 0, G = 0, B = 0 }).top + 0.5)) end
+	if key == "E" then return tostring(math.floor(Tuning.numbers(id, { E = lv, T = 0, G = 0, B = 0 }).top + 0.5)) .. " km/h" end
 	if lv <= 0 then return "+0%" end
 	if key == "T" then return pct(Tuning.TURBO_POWER[lv]) end
 	if key == "G" then return pct(Tuning.GRIP[lv] / Tuning.BASE_GRIP) end
 	return pct(Tuning.BRAKE[lv])
 end
+local tuneRows = {}
 for i, p in Tuning.PARTS do
 	local r = Instance.new("Frame")
 	r.BackgroundColor3 = Color3.fromRGB(34, 38, 50)
-	r.Position = UDim2.fromOffset(0, 26 + (i - 1) * 62)
-	r.Size = UDim2.new(1, 0, 0, 56)
+	r.Position = UDim2.fromOffset(0, (i - 1) * 57)
+	r.Size = UDim2.new(1, 0, 0, 52)
 	r.Parent = perf
 	corner(r, 10)
-	label(r, { Position = UDim2.fromOffset(10, 4), Size = UDim2.fromOffset(150, 22), TextSize = 16, Text = p.icon .. " " .. p.name })
-	local what = label(r, { Position = UDim2.fromOffset(10, 28), Size = UDim2.fromOffset(220, 22), Font = Enum.Font.GothamMedium, TextSize = 15, TextColor3 = Color3.fromRGB(170, 180, 200) })
-	local pips = {}
-	for k = 1, Tuning.MAX do
-		local d = Instance.new("Frame")
-		d.Size = UDim2.fromOffset(14, 8)
-		d.Position = UDim2.fromOffset(150 + (k - 1) * 18, 11)
-		d.BorderSizePixel = 0
-		d.Parent = r
-		corner(d, 3)
-		pips[k] = d
+	label(r, { Position = UDim2.fromOffset(8, 4), Size = UDim2.fromOffset(150, 20), TextSize = 14, Text = p.icon .. " " .. p.name })
+	local what = label(r, { Position = UDim2.fromOffset(8, 26), Size = UDim2.fromOffset(150, 20), Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = SOFT, TextTruncate = Enum.TextTruncate.AtEnd })
+	local btns = {}
+	for lv = 0, Tuning.MAX do
+		local c = cell(r, lv, p.key, lv, Color3.fromRGB(50, 54, 68), lv == 0 and "Stock" or tostring(lv), p.name .. (lv == 0 and " stock" or (" level " .. lv)))
+		c.b.AnchorPoint = Vector2.new(1, 0.5)
+		c.b.Size = UDim2.fromOffset(lv == 0 and 44 or 34, 36)
+		c.b.TextSize = lv == 0 and 11 or 15
+		local x = -6 - (Tuning.MAX - lv) * 38
+		c.b.Position = UDim2.new(1, x, 0.5, 0)
+		btns[lv] = c
 	end
-	local buy = button(r, "", Color3.fromRGB(40, 150, 80), { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(118, 40), TextSize = 14, TextWrapped = true })
-	rows[p.key] = { what = what, pips = pips, buy = buy }
-	buy.Activated:Connect(function()
-		if armed ~= p.key then
-			armed = p.key
-			buy.Text = "TAP AGAIN"
-			task.delay(3, function() if armed == p.key then armed = nil; refreshPerf() end end)
-			return
-		end
-		armed = nil
-		ppStatus.Text = "Fitting..."
-		local ok, text = call("BuyTune", p.key)
-		if ok then celebrate() end
-		ppStatus.Text = text or ""
-		ppStatus.TextColor3 = ok and Color3.fromRGB(110, 230, 130) or Color3.fromRGB(255, 140, 120)
-		refreshPerf()
-	end)
+	tuneRows[p.key] = { what = what, btns = btns }
 end
-function refreshPerf()
-	local car = myCar()
-	local id = car and car:GetAttribute("PlayerCarId")
-	if not id or car:GetAttribute("TestDrive") then
-		carL.Text = "Drive your own car into the yellow bay to upgrade it."
-		for _, r in rows do r.what.Text = ""; r.buy.Visible = false; for _, d in r.pips do d.BackgroundColor3 = Color3.fromRGB(70, 74, 88) end end
-		return
-	end
-	local info = Catalogue.ById[id]
-	carL.Text = (info and info.name or id) .. "  •  tap a button twice to buy"
-	local t = Tuning.of(player, id)
-	local cash = player:GetAttribute("Money") or 0
-	for key, r in rows do
-		local lv = t[key]
-		for k, d in r.pips do d.BackgroundColor3 = k <= lv and GOLD or Color3.fromRGB(70, 74, 88) end
-		r.buy.Visible = true
-		if lv >= Tuning.MAX then
-			r.what.Text = WORD[key] .. " " .. value(key, id, lv) .. (key == "E" and " km/h" or "")
-			r.buy.Text = "MAXED"
-			r.buy.BackgroundColor3 = Color3.fromRGB(70, 74, 88)
-		else
-			local price = Tuning.price(id, lv + 1)
-			r.what.Text = WORD[key] .. " " .. value(key, id, lv) .. " → " .. value(key, id, lv + 1) .. (key == "E" and " km/h" or "")
-			-- at the class speed limit the Engine only adds power, so say that
-			if key == "E" and value(key, id, lv) == value(key, id, lv + 1) then
-				r.what.Text = "Power " .. (lv > 0 and pct(Tuning.ENGINE_POWER[lv]) or "+0%") .. " → " .. pct(Tuning.ENGINE_POWER[lv + 1])
-			end
-			if armed == key then r.buy.Text = "TAP AGAIN"
-			else r.buy.Text = (cash >= price and "BUY " or "NEED ") .. money(price) end
-			r.buy.BackgroundColor3 = cash >= price and Color3.fromRGB(40, 150, 80) or Color3.fromRGB(110, 70, 70)
-		end
-	end
-end
----------------------------------------------------------------- (24 Nov) Looks tab: rims, underglow, tint, plate (part 2)
-local CarLooks = require(CarSystem:WaitForChild("CarLooks"))
+
+---------------------------------------------------------------- Looks tab
 local looks = Instance.new("Frame")
 looks.Name = "Looks"
 looks.BackgroundTransparency = 1
-looks.Position = UDim2.fromOffset(16, 46)
-looks.Size = UDim2.new(1, -32, 0, 282)
-looks.Visible = false
-looks.Parent = pp
-local lookCarL = label(looks, { Size = UDim2.new(1, 0, 0, 20), Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = Color3.fromRGB(190, 200, 220) })
+looks.Size = UDim2.fromScale(1, 1)
+looks.Parent = body
 local KINDS = { { k = "R", t = "Rims" }, { k = "U", t = "Glow" }, { k = "X", t = "Spoiler" }, { k = "W", t = "Tint" }, { k = "P", t = "Plate" } }
-local kindBtns, curKind, lookArmed = {}, "R", nil
-local opts = Instance.new("Frame")
-opts.BackgroundTransparency = 1
-opts.Position = UDim2.fromOffset(0, 66)
-opts.Size = UDim2.new(1, 0, 0, 210)
-opts.Parent = looks
-local ogl = Instance.new("UIGridLayout"); ogl.CellSize = UDim2.fromOffset(58, 48); ogl.CellPadding = UDim2.fromOffset(8, 8); ogl.SortOrder = Enum.SortOrder.LayoutOrder; ogl.Parent = opts
--- (25 Nov) glow effects: a small row under the glow colours (Steady is free, the others cost once per car)
-local fxRow = Instance.new("Frame")
-fxRow.BackgroundTransparency = 1
-fxRow.Position = UDim2.fromOffset(0, 186)
-fxRow.Size = UDim2.new(1, 0, 0, 40)
-fxRow.Visible = false
-fxRow.Parent = looks
-local fxBtns = {}
-local plateRow = Instance.new("Frame")
-plateRow.BackgroundTransparency = 1
-plateRow.Position = UDim2.fromOffset(0, 66)
-plateRow.Size = UDim2.new(1, 0, 0, 100)
-plateRow.Visible = false
-plateRow.Parent = looks
+-- (4 Dec) second row: paint finish, ride height, headlight colour, tyre smoke, exhaust, horn
+-- (5 Dec) + exhaust sound (A); the pops/flames button is now called Pops
+local KINDS2 = { { k = "N", t = "Finish" }, { k = "H", t = "Height" }, { k = "L", t = "Lights" }, { k = "M", t = "Smoke" }, { k = "A", t = "Sound" }, { k = "K", t = "Pops" }, { k = "Q", t = "Horn" } }
+local kindBtns, curKind = {}, "R"
+for i, kd in KINDS do
+	local b = button(looks, kd.t, Color3.fromRGB(50, 54, 68), { Position = UDim2.fromOffset((i - 1) * 72, 0), Size = UDim2.fromOffset(66, 28), TextSize = 13 })
+	kindBtns[kd.k] = b
+end
+for i, kd in KINDS2 do
+	local b = button(looks, kd.t, Color3.fromRGB(50, 54, 68), { Position = UDim2.fromOffset((i - 1) * 51, 32), Size = UDim2.fromOffset(48, 28), TextSize = 11 })
+	kindBtns[kd.k] = b
+end
+local OY = 66 -- options start below the two rows of buttons
+local opts = {} -- [kind] = Frame of options
+local function optFrame(k, y, h)
+	local f = Instance.new("Frame")
+	f.BackgroundTransparency = 1
+	f.Position = UDim2.fromOffset(0, y)
+	f.Size = UDim2.new(1, 0, 0, h)
+	f.Visible = false
+	f.Parent = looks
+	local g = Instance.new("UIGridLayout"); g.CellSize = UDim2.fromOffset(52, 40); g.CellPadding = UDim2.fromOffset(7, 7); g.SortOrder = Enum.SortOrder.LayoutOrder; g.Parent = f
+	opts[k] = f
+	return f
+end
+do
+	local f = optFrame("R", OY, 160)
+	cell(f, 0, "R", 0, GREY, "Stock", "Standard rims")
+	for i, v in CarLooks.RIMS do cell(f, i, "R", i, v.c, v.vip and "👑" or nil, v.name .. " rims") end
+	anyCell(f, "R", #CarLooks.RIMS + 1, looks)
+	f = optFrame("U", OY, 96)
+	-- (slimmer cells, so the colours + ANY stay in 2 rows above the glow effects)
+	f:FindFirstChildOfClass("UIGridLayout").CellSize = UDim2.fromOffset(43, 40)
+	f:FindFirstChildOfClass("UIGridLayout").CellPadding = UDim2.fromOffset(6, 7)
+	local cn = cell(f, 0, "U", 0, GREY, "None", "No underglow")
+	cn.b.TextSize = 10
+	for i, v in CarLooks.GLOWS do cell(f, i, "U", i, v.c, nil, v.name .. " underglow") end
+	anyCell(f, "U", #CarLooks.GLOWS + 1, looks)
+	f = optFrame("F", OY + 100, 44)
+	for i, fx in CarLooks.GLOW_FX do
+		local c = cell(f, i, "F", i, Color3.fromRGB(50, 54, 68), fx.name, fx.name .. " glow")
+		c.b.TextSize = 11
+	end
+	f:FindFirstChildOfClass("UIGridLayout").CellSize = UDim2.fromOffset(92, 36)
+	f = optFrame("X", OY, 100)
+	cell(f, 0, "X", 0, GREY, "None", "No spoiler")
+	for i, v in CarLooks.WINGS do cell(f, i, "X", i, Color3.fromRGB(40, 44, 56), v.name, v.name .. " spoiler") end
+	f:FindFirstChildOfClass("UIGridLayout").CellSize = UDim2.fromOffset(64, 44)
+	f = optFrame("W", OY, 60)
+	cell(f, 0, "W", 0, GREY, "Clear", "Clear windows")
+	for i, v in CarLooks.TINTS do cell(f, i, "W", i, v.c, v.name, v.name .. " tint") end
+	-- (4 Dec) the new mods
+	local function named(k, list, std, word, colourOf, withAny)
+		local fr = optFrame(k, OY, 100)
+		fr:FindFirstChildOfClass("UIGridLayout").CellSize = UDim2.fromOffset(64, 40)
+		local c0 = cell(fr, 0, k, 0, GREY, std, std .. " " .. word)
+		c0.b.TextSize = 11
+		for i, v in list do
+			local c = cell(fr, i, k, i, colourOf and colourOf(v) or Color3.fromRGB(50, 54, 68), v.name .. (v.vip and " 👑" or ""), v.name .. " " .. word .. (v.about and (" (" .. v.about:lower() .. ")") or ""))
+			c.b.TextSize = 11
+		end
+		if withAny then anyCell(fr, k, #list + 1, looks) end
+		return fr
+	end
+	named("N", CarLooks.FINISHES, "Factory", "finish", function(v) return v.c end)
+	named("H", CarLooks.HEIGHTS, "Stock", "ride height")
+	named("L", CarLooks.HEADLIGHTS, "White", "headlights", function(v) return v.c end, true)
+	named("M", CarLooks.SMOKES, "White", "tyre smoke", function(v) return v.c end, true)
+	named("A", CarLooks.EXHAUST_SOUNDS, "Stock", "exhaust")
+	named("K", CarLooks.EXHAUSTS, "Stock", "exhaust")
+	named("Q", CarLooks.HORNS, "Stock", "horn")
+end
+-- (4 Dec) try-out buttons for the things you can't see standing still (your screen only)
+local demoBtn = button(looks, "▶ Try it", Color3.fromRGB(60, 110, 180), { Position = UDim2.fromOffset(0, OY + 104), Size = UDim2.fromOffset(110, 34), TextSize = 13 })
+demoBtn.Visible = false
+local DEMO = { L = true, M = true, K = true, Q = true, A = true }
+local demoBusy = false
+demoBtn.Activated:Connect(function()
+	if demoBusy then return end
+	local car = myCar()
+	local ch = car and car:FindFirstChild("Chassis")
+	if not ch then return end
+	demoBusy = true
+	local k = curKind
+	if k == "Q" then
+		local horn = ch:FindFirstChild("Horn")
+		if horn then horn:Play(); task.wait(0.9); horn:Stop() end
+	elseif k == "A" then
+		-- (5 Dec) a rev on your own screen: EngineSounds plays the RevDemo with this car's engine + exhaust
+		car:SetAttribute("RevDemo", os.clock())
+		task.wait(3.6)
+		car:SetAttribute("RevDemo", nil)
+	elseif k == "K" then
+		local snd = CarSystem:FindFirstChild("BackfireSound")
+		local ex = tonumber(car:GetAttribute("Exhaust")) or 0
+		if ex == 0 then say("Pick Pops or Flames first, then Try it.", GOLD)
+		else
+			local pipes = {}
+			for _, a in ch:GetChildren() do if a.Name == "_ExhaustAt" then table.insert(pipes, a) end end
+			for n = 1, 3 do
+				if snd then local s2 = snd:Clone(); s2.PlaybackSpeed = 0.9 + math.random() * 0.3; s2.Parent = pipes[1] or ch; s2:Play(); game:GetService("Debris"):AddItem(s2, 3) end
+				if ex >= 2 then
+					for _, a in pipes do
+						local fl = a:FindFirstChild("ExhaustFlame"); if fl then fl:Emit(6) end
+						local l = a:FindFirstChild("FlameLight"); if l then l.Brightness = 3; task.delay(0.07, function() l.Brightness = 0 end) end
+					end
+				end
+				task.wait(0.18 + math.random() * 0.12)
+			end
+		end
+	elseif k == "M" then
+		local col = car:GetAttribute("SmokeColor")
+		if typeof(col) ~= "Color3" then col = Color3.fromRGB(225, 225, 228) end
+		for _, a in ch:GetChildren() do
+			local e = a.Name == "_SmokeAt" and a:FindFirstChild("TyreSmoke")
+			if e then e.Color = ColorSequence.new(col); for _ = 1, 6 do e:Emit(5) end end
+		end
+	elseif k == "L" then
+		local lights = car:FindFirstChild("Lights")
+		local back = {}
+		if lights then
+			for _, p in lights:GetChildren() do
+				if p.Name:match("^Headlight_") then
+					for _, c in p:GetChildren() do
+						if c:IsA("BasePart") and c:GetAttribute("Role") and c:GetAttribute("Role") ~= "DRL" then
+							local was = { c, c.Color, c.Material, c.Transparency }
+							c.Material = Enum.Material.Neon
+							c.Color = c:GetAttribute("OnColor") or c.Color
+							if c:GetAttribute("OnTrans") ~= nil then c.Transparency = c:GetAttribute("OnTrans") end
+							was[5] = c.Color -- what the demo put on (left alone if the real lights changed it since)
+							table.insert(back, was)
+						end
+					end
+				end
+			end
+		end
+		task.wait(2.5)
+		for _, b in back do
+			if b[1].Parent and b[1].Color == b[5] and b[1].Material == Enum.Material.Neon then b[1].Color, b[1].Material, b[1].Transparency = b[2], b[3], b[4] end
+		end
+	end
+	demoBusy = false
+end)
+-- plate: type it, Try shows it on the car; styles from the Season Pass underneath
+local plateF = Instance.new("Frame")
+plateF.BackgroundTransparency = 1
+plateF.Position = UDim2.fromOffset(0, OY)
+plateF.Size = UDim2.new(1, 0, 0, 160)
+plateF.Visible = false
+plateF.Parent = looks
+opts.P = plateF
 local plateBox = Instance.new("TextBox")
-plateBox.Size = UDim2.fromOffset(170, 44)
+plateBox.Size = UDim2.fromOffset(150, 42)
 plateBox.BackgroundColor3 = Color3.fromRGB(245, 245, 240)
 plateBox.TextColor3 = Color3.fromRGB(20, 20, 25)
 plateBox.Font = Enum.Font.GothamBlack
-plateBox.TextSize = 22
+plateBox.TextSize = 20
 plateBox.PlaceholderText = "ABC 123"
 plateBox.ClearTextOnFocus = false
 plateBox.Text = ""
-plateBox.Parent = plateRow
+plateBox.Parent = plateF
 corner(plateBox, 8)
 plateBox:GetPropertyChangedSignal("Text"):Connect(function()
 	local c = plateBox.Text:upper():gsub("[^A-Z0-9 ]", ""):sub(1, CarLooks.PLATE_MAX)
 	if c ~= plateBox.Text then plateBox.Text = c end
 end)
-local plateSet = button(plateRow, "SET " .. money(CarLooks.PRICE.P), Color3.fromRGB(40, 150, 80), { Position = UDim2.fromOffset(180, 0), Size = UDim2.fromOffset(110, 44), TextSize = 14 })
-local plateStd = button(plateRow, "Standard", Color3.fromRGB(70, 74, 88), { Position = UDim2.fromOffset(296, 0), Size = UDim2.fromOffset(92, 44), TextSize = 14 })
-local refreshLooks
-local function lookBuy(kind, value, what)
-	local key = kind .. ":" .. tostring(value)
-	local cur = myCar() and CarLooks.of(Tuning.of(player, myCar():GetAttribute("PlayerCarId") or ""))[kind]
-	local entry = (kind == "R" and CarLooks.RIMS[value]) or (kind == "U" and CarLooks.GLOWS[value]) or (kind == "S" and CarLooks.PLATES[value]) or nil
-	if kind == "F" and (not cur or (CarLooks.of(Tuning.of(player, myCar():GetAttribute("PlayerCarId") or "")).U == 0)) then
-		ppStatus.Text = "Pick a glow colour first."
-		ppStatus.TextColor3 = GOLD
-		return
-	end
-	if entry and entry.pass and not CarLooks.unlocked(player, kind, entry) then
-		ppStatus.Text = what .. ": unlock it in the Season Pass (Challenges button)."
-		ppStatus.TextColor3 = GOLD
-		return
-	end
-	local free = value == 0 or value == "" or (entry ~= nil and entry.pass ~= nil) or (kind == "F" and value == 1)
-	if lookArmed ~= key and not free then
-		lookArmed = key
-		ppStatus.Text = what .. " - " .. money(CarLooks.price(kind, value)) .. ". Tap again to buy."
-		ppStatus.TextColor3 = GOLD
-		task.delay(3, function() if lookArmed == key then lookArmed = nil end end)
-		return
-	end
-	lookArmed = nil
-	ppStatus.Text = "Fitting..."
-	local ok, text = call("BuyLook", key)
-	if ok then celebrate(entry and entry.c or nil) end
-	ppStatus.Text = text or ""
-	ppStatus.TextColor3 = ok and Color3.fromRGB(110, 230, 130) or Color3.fromRGB(255, 140, 120)
-	refreshLooks()
-end
-plateSet.Activated:Connect(function()
-	if plateBox.Text:gsub("%s", "") == "" then ppStatus.Text = "Type your plate first (up to 7 letters or numbers)."; ppStatus.TextColor3 = GOLD return end
-	lookBuy("P", plateBox.Text, "Plate \"" .. plateBox.Text .. "\"")
+local plateTry = button(plateF, "Try it", Color3.fromRGB(60, 110, 180), { Position = UDim2.fromOffset(158, 0), Size = UDim2.fromOffset(84, 42), TextSize = 14 })
+local plateStd = button(plateF, "Standard", GREY, { Position = UDim2.fromOffset(248, 0), Size = UDim2.fromOffset(84, 42), TextSize = 13 })
+plateTry.Activated:Connect(function()
+	local t = CarLooks.cleanPlate(plateBox.Text)
+	if t == "" then say("Type your plate first (up to 7 letters or numbers).", GOLD) return end
+	choose("P", t, "Plate \"" .. t .. "\"")
 end)
-plateStd.Activated:Connect(function() lookBuy("P", "", "Standard plate") end)
--- (24 Nov) plate styles from the Season Pass: a row of small plates under the text box
-local styleBtns = {}
-for i = 0, #CarLooks.PLATES do
-	local st = CarLooks.PLATES[i]
-	local b = Instance.new("TextButton")
-	b.Position = UDim2.fromOffset(i * 78, 54)
-	b.Size = UDim2.fromOffset(72, 40)
-	b.BackgroundColor3 = st and st.bg or Color3.fromRGB(245, 245, 240)
-	b.TextColor3 = st and st.fg or Color3.fromRGB(20, 20, 25)
-	b.Font = Enum.Font.GothamBlack
-	b.TextSize = 12
-	b.TextWrapped = true
-	b.Text = st and st.name or "Standard"
-	b.Parent = plateRow
-	corner(b, 8)
-	local s = Instance.new("UIStroke"); s.Name = "Pick"; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Color = Color3.new(1, 1, 1); s.Transparency = 0.6; s.Thickness = 2; s.Parent = b
-	styleBtns[i] = b
-	b.Activated:Connect(function() lookBuy("S", i, (st and st.name or "Standard") .. " plate style") end)
+plateStd.Activated:Connect(function() choose("P", "", "Standard plate") end)
+label(plateF, { Position = UDim2.fromOffset(0, 50), Size = UDim2.new(1, 0, 0, 16), Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = SOFT, Text = "Plate styles (from the Season Pass):" })
+local styleF = Instance.new("Frame")
+styleF.BackgroundTransparency = 1
+styleF.Position = UDim2.fromOffset(0, 70)
+styleF.Size = UDim2.new(1, 0, 0, 100)
+styleF.Parent = plateF
+local sgl = Instance.new("UIGridLayout"); sgl.CellSize = UDim2.fromOffset(78, 38); sgl.CellPadding = UDim2.fromOffset(6, 6); sgl.SortOrder = Enum.SortOrder.LayoutOrder; sgl.Parent = styleF
+do
+	local c = cell(styleF, 0, "S", 0, Color3.fromRGB(245, 245, 240), "Standard", "Standard plate style")
+	c.b.TextColor3 = Color3.fromRGB(20, 20, 25); c.b.TextStrokeTransparency = 1
+	for i, st in CarLooks.PLATES do
+		local c2 = cell(styleF, i, "S", i, st.bg, st.name, st.name .. " plate style")
+		c2.b.TextColor3 = st.fg; c2.b.TextStrokeTransparency = 1
+	end
 end
 local function setKind(k)
 	curKind = k
-	lookArmed = nil
 	for kk, b in kindBtns do b.BackgroundColor3 = kk == k and Color3.fromRGB(200, 150, 40) or Color3.fromRGB(50, 54, 68) end
-	for _, c in opts:GetChildren() do if c:IsA("GuiObject") then c:Destroy() end end
-	opts.Visible = k ~= "P"
-	plateRow.Visible = k == "P"
-	fxRow.Visible = k == "U"
+	for kk, f in opts do f.Visible = (kk == k) or (k == "U" and kk == "F") end
+	demoBtn.Visible = DEMO[k] == true
+	if k == "P" then
+		local id = carId()
+		plateBox.Text = id and CarLooks.of(tuneOf(id)).P or ""
+	end
+	refresh()
+end
+for k, b in kindBtns do
+	b.Activated:Connect(function()
+		if sel then sel = nil; task.spawn(call, "GarageEnd", "") end
+		setKind(k)
+		local tip = { R = "Rims: tap a colour to see it on your car.", U = "Underglow: pick a colour, then an effect.", X = "Spoilers are made to fit your car, in its paint colour.",
+			W = "Window tint: tap one to see it.", P = "Type a plate and press Try it. Up to 7 letters or numbers.",
+			N = "Paint finish: gloss, matte, metallic, pearl or chrome. Works with any colour.",
+			H = "Ride height: lower or lift your car. It drives the same.",
+			L = "Headlight colour: pick one, then Try it to see the lights.",
+			M = "Tyre smoke colour for drifts and burnouts. Pick one, then Try it.",
+			K = "Exhaust pops when you lift off the gas at high revs. Pick one, then Try it.",
+			A = "Exhaust sound: pick one, then Try it to hear a rev.",
+			Q = "Horn sound: pick one, then Try it." }
+		say(tip[k])
+	end)
+end
+
+---------------------------------------------------------------- show what's on, owned and picked
+function refresh()
+	local id = carId()
+	local car = myCar()
+	if not id then
+		carL.Text = "Drive your own car into the yellow bay to change it."
+	else
+		local info = Catalogue.ById[id]
+		carL.Text = (info and info.name or id) .. "  •  ✓ = you own it"
+	end
+	local owned = id and ownedOf(id) or {}
 	local vip = player:GetAttribute("VIP") == true
-	local list
-	if k == "R" then list = CarLooks.RIMS elseif k == "U" then list = CarLooks.GLOWS elseif k == "W" then list = CarLooks.TINTS elseif k == "X" then list = CarLooks.WINGS end
-	if list then
-		local function opt(i, text, col, what)
-			local b = Instance.new("TextButton")
-			b.Name = tostring(i)
-			b.LayoutOrder = i
-			b.BackgroundColor3 = col
-			b.Text = text
-			b.TextSize = 12
-			b.Font = Enum.Font.GothamBold
-			b.TextColor3 = Color3.new(1, 1, 1)
-			b.TextStrokeTransparency = 0.4
-			b.TextWrapped = true
-			b.Parent = opts
-			corner(b, 10)
-			local s = Instance.new("UIStroke"); s.Name = "Pick"; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Color = Color3.new(1, 1, 1); s.Transparency = 0.6; s.Thickness = 2; s.Parent = b
-			b.Activated:Connect(function() lookBuy(k, i, what) end)
+	-- each ANY COLOUR button shows your own colour when it's the one on the car (or being tried)
+	for kind, ac in anyCells do
+		local cur = id and fitted(id, kind)
+		local showing = (sel and sel.kind == kind and type(sel.value) == "string" and sel.value:sub(1, 1) == "#" and sel.value)
+			or (type(cur) == "string" and cur:sub(1, 1) == "#" and cur) or nil
+		local col
+		if showing then
+			if kind == "C" then col = Paints.ByKey[showing] and Paints.ByKey[showing].color
+			else local e = CarLooks.entry(kind, showing); col = e and e.c end
 		end
-		opt(0, (k == "U" or k == "X") and "None" or "Standard", Color3.fromRGB(70, 74, 88), k == "X" and "No spoiler" or "Standard")
-		for i, v in list do
-			if k == "X" then
-				opt(i, v.name .. "\n$" .. (v.price >= 1000 and (string.format("%g", v.price / 1000) .. "k") or v.price), Color3.fromRGB(40, 44, 56), v.name .. " spoiler")
-			elseif k == "W" then
-				opt(i, v.name, v.c, v.name .. " tint")
+		if col then
+			ac.value = showing
+			ac.b.BackgroundColor3 = col
+			ac.grad.Enabled = false
+		else
+			ac.value = "#custom"
+			ac.b.BackgroundColor3 = Color3.new(1, 1, 1)
+			ac.grad.Enabled = true
+		end
+	end
+	for _, c in cells do
+		local on = id and fitted(id, c.kind) == c.value
+		local picked = sel and sel.kind == c.kind and sel.value == c.value
+		local k = c.kind
+		local isOwned = id and ((CarLooks.TUNE_KEYS[k] and c.value > 0 and owned[k .. c.value]) or (not CarLooks.TUNE_KEYS[k] and owned[CarLooks.key(k, c.value)]))
+		local _, why = CarLooks.cost(player, k, c.value)
+		if CarLooks.TUNE_KEYS[k] then why = nil end
+		if c.any and c.value == "#custom" then why = nil end
+		local real = (type(c.value) == "number" and c.value > 0) or c.any
+		if real and car and k ~= "C" and not CarLooks.TUNE_KEYS[k] and CarLooks.cantFit(car, k) then why = "can't fit" end
+		c.stroke.Color = picked and Color3.new(1, 1, 1) or (on and GOLD or Color3.new(1, 1, 1))
+		c.stroke.Thickness = (picked or on) and 3 or 1.5
+		c.stroke.Transparency = (picked or on) and 0 or 0.7
+		local entry = not c.any and k ~= "C" and CarLooks.entry(k, c.value) or nil
+		local paintEntry = k == "C" and not c.any and Paints.ByKey[c.value]
+		-- (4 Dec, creator: "since you added the any colour option, get rid of those premium versions") VIP and
+		-- Season Pass colours only show for players who already have them; ANY covers every colour now
+		local special = k ~= "S" and ((entry and (entry.vip or entry.pass)) or (paintEntry and paintEntry.vip))
+		if special then
+			local have = on or isOwned or (entry and entry.pass and CarLooks.unlocked(player, k, entry))
+			c.b.Visible = have and true or false
+		end
+		local tag = ""
+		if on then tag = "★" elseif isOwned then tag = "✓" elseif why then tag = "🔒"
+		elseif (entry and entry.vip) or (paintEntry and paintEntry.vip) then tag = vip and "👑" or "🔒" end
+		c.tag.Text = tag
+		c.tag.TextColor3 = on and GOLD or Color3.fromRGB(140, 255, 160)
+		c.b.BackgroundTransparency = why and 0.45 or 0
+	end
+	-- tuning numbers
+	if id then
+		for key, r in tuneRows do
+			local cur = fitted(id, key)
+			local show = (sel and sel.kind == key) and sel.value or cur
+			if show ~= cur then
+				r.what.Text = WORD[key] .. " " .. value(key, id, cur) .. " → " .. value(key, id, show)
+				if key == "E" and value(key, id, cur) == value(key, id, show) then r.what.Text = "Power " .. (cur > 0 and pct(Tuning.ENGINE_POWER[cur]) or "+0%") .. " → " .. (show > 0 and pct(Tuning.ENGINE_POWER[show]) or "+0%") end
 			else
-				local locked = v.pass and not CarLooks.unlocked(player, k, v)
-				opt(i, (v.vip and "👑" or v.pass and (locked and "🔒" or "🎟️") or ""), v.c, v.name .. (k == "R" and " rims" or " underglow") .. (v.vip and (vip and " (VIP: free)" or " (VIP only)") or v.pass and " (Season Pass)" or ""))
+				r.what.Text = WORD[key] .. " " .. value(key, id, cur)
+			end
+			for lv, c in r.btns do
+				local mine = lv == 0 or owned[key .. lv]
+				c.b.BackgroundColor3 = lv == cur and Color3.fromRGB(200, 150, 40) or (mine and Color3.fromRGB(60, 90, 70) or Color3.fromRGB(50, 54, 68))
 			end
 		end
 	end
-	local tip = { R = "Rims " .. money(CarLooks.PRICE.R) .. ". Tap a colour twice to buy.", U = "Underglow " .. money(CarLooks.PRICE.U) .. ". Made to fit your car.",
-		X = "Spoilers are made to fit your car and use its paint colour.", W = "Window tint " .. money(CarLooks.PRICE.W) .. ".", P = "Up to 7 letters or numbers. Styles come from the Season Pass." }
-	ppStatus.Text = tip[k]
-	ppStatus.TextColor3 = Color3.fromRGB(190, 200, 220)
-	refreshLooks()
+	refreshAction()
 end
-for i, fx in CarLooks.GLOW_FX do
-	local b = button(fxRow, fx.name, Color3.fromRGB(50, 54, 68), { Position = UDim2.fromOffset((i - 1) * 104, 0), Size = UDim2.fromOffset(98, 34), TextSize = 13 })
-	local s = Instance.new("UIStroke"); s.Name = "Pick"; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Color = Color3.new(1, 1, 1); s.Transparency = 0.6; s.Thickness = 2; s.Parent = b
-	fxBtns[i] = b
-	b.Activated:Connect(function() lookBuy("F", i, fx.name .. " glow") end)
-end
-local fxNote = label(fxRow, { Position = UDim2.fromOffset(316, 0), Size = UDim2.fromOffset(72, 34), Font = Enum.Font.GothamMedium, TextSize = 11, TextWrapped = true, Text = "Effects " .. money(CarLooks.PRICE.F), TextColor3 = Color3.fromRGB(190, 200, 220) })
-for i, kd in KINDS do
-	local b = button(looks, kd.t, Color3.fromRGB(50, 54, 68), { Position = UDim2.fromOffset((i - 1) * 79, 24), Size = UDim2.fromOffset(73, 34), TextSize = 14 })
-	kindBtns[kd.k] = b
-	b.Activated:Connect(function() setKind(kd.k) end)
-end
-function refreshLooks()
-	local car = myCar()
-	local id = car and car:GetAttribute("PlayerCarId")
-	if not id or car:GetAttribute("TestDrive") then
-		lookCarL.Text = "Drive your own car into the yellow bay to change it."
-		return
-	end
-	local info = Catalogue.ById[id]
-	local now = CarLooks.of(Tuning.of(player, id))
-	lookCarL.Text = (info and info.name or id) .. ((curKind == "R" and #CarLooks.rims(car) == 0) and "  •  rims can't be changed on this car" or "")
-	for _, b in opts:GetChildren() do
-		local s = b:IsA("TextButton") and b:FindFirstChild("Pick")
-		if s then
-			local on = tonumber(b.Name) == now[curKind]
-			s.Color = on and GOLD or Color3.new(1, 1, 1)
-			s.Transparency = on and 0 or 0.6
-			s.Thickness = on and 3 or 2
-		end
-	end
-	if curKind == "P" and plateBox.Text == "" then plateBox.Text = now.P end
-	for i, b in fxBtns do
-		local s = b:FindFirstChild("Pick")
-		local on = now.U > 0 and (now.F == i or (i == 1 and now.F == 0))
-		b.BackgroundTransparency = now.U == 0 and 0.5 or 0
-		if s then
-			s.Color = on and GOLD or Color3.new(1, 1, 1)
-			s.Transparency = on and 0 or 0.6
-			s.Thickness = on and 3 or 2
-		end
-	end
-	for i, b in styleBtns do
-		local st = CarLooks.PLATES[i]
-		local locked = st and not CarLooks.unlocked(player, "S", st)
-		b.Text = (st and st.name or "Standard") .. (locked and " 🔒" or "")
-		b.BackgroundTransparency = locked and 0.5 or 0
-		local s = b:FindFirstChild("Pick")
-		local on = now.S == i
-		s.Color = on and GOLD or Color3.new(1, 1, 1)
-		s.Transparency = on and 0 or 0.6
-		s.Thickness = on and 3 or 2
-	end
-end
+
+local showTab
 function showTab(name)
+	if sel then sel = nil; task.spawn(call, "GarageEnd", "") end
 	curTab = name
-	local paintOn, perfOn, looksOn = name == "Paint", name == "Performance", name == "Looks"
-	grid.Visible, costL.Visible = paintOn, paintOn
-	perf.Visible = perfOn
-	looks.Visible = looksOn
-	local on, off = Color3.fromRGB(200, 150, 40), Color3.fromRGB(70, 74, 88)
-	tabPaint.BackgroundColor3 = paintOn and on or off
-	tabPerf.BackgroundColor3 = perfOn and on or off
-	tabLooks.BackgroundColor3 = looksOn and on or off
-	ppStatus.TextColor3 = Color3.fromRGB(190, 200, 220)
-	if paintOn then
-		ppStatus.Text = "Park your car in the yellow bay, then pick a colour."
-	elseif perfOn then
-		ppStatus.Text = "Upgrades are saved for this car and work every time you drive it."
-		refreshPerf()
+	paintF.Visible = name == "Paint"
+	pickF.Visible = false
+	perf.Visible = name == "Performance"
+	looks.Visible = name == "Looks"
+	local on = Color3.fromRGB(200, 150, 40)
+	tabPaint.BackgroundColor3 = name == "Paint" and on or GREY
+	tabPerf.BackgroundColor3 = name == "Performance" and on or GREY
+	tabLooks.BackgroundColor3 = name == "Looks" and on or GREY
+	if name == "Paint" then
+		local vip = player:GetAttribute("VIP") == true
+		say(vip and "VIP: every colour is free. Tap one to see it on your car." or ("Tap a colour to see it on your car. New colour " .. money(Paints.PRICE) .. ", colours you own are free."))
+	elseif name == "Performance" then
+		say("Buy levels one at a time. Levels you own can be switched any time for free.")
 	else
 		setKind(curKind)
+		say("Tap anything to see it on your car first.")
 	end
+	refresh()
 end
 tabPaint.Activated:Connect(function() showTab("Paint") end)
 tabPerf.Activated:Connect(function() showTab("Performance") end)
 tabLooks.Activated:Connect(function() showTab("Looks") end)
-player:GetAttributeChangedSignal("CarTunes"):Connect(function() if perf.Visible then refreshPerf() end if looks.Visible then refreshLooks() end end)
-player:GetAttributeChangedSignal("Money"):Connect(function() if perf.Visible then refreshPerf() end end)
+for _, n in { "CarTunes", "CarPaints", "Money", "VIP", "PassUnlocks" } do
+	player:GetAttributeChangedSignal(n):Connect(function() if pp.Visible then refresh() end end)
+end
+
+---------------------------------------------------------------- camera on the car + other buttons hidden
+local camOn, savedCam, hidden = false, nil, {}
+local faded = {} -- [part] = its LocalTransparencyModifier before it was faded
+local yaw, pitch = math.rad(145), math.rad(16) -- front three-quarter view
+local dragging, lastPos = false, nil
+local function startCam()
+	local car = myCar()
+	local ps = workspace.Town:FindFirstChild("Dealership") and workspace.Town.Dealership:FindFirstChild("PaintShop")
+	local zone = ps and ps:FindFirstChild("PaintZone")
+	if not car or not car.PrimaryPart or (zone and (car.PrimaryPart.Position - zone.Position).Magnitude > 40) then return end
+	local cam = workspace.CurrentCamera
+	savedCam = { type = cam.CameraType, subject = cam.CameraSubject, fov = cam.FieldOfView }
+	camOn = true
+	yaw, pitch = math.rad(145), math.rad(16)
+	RunService:BindToRenderStep("GarageCam", Enum.RenderPriority.Camera.Value + 5, function()
+		local c = myCar()
+		if not c or not c.PrimaryPart then return end
+		local cf, size = c:GetBoundingBox()
+		local centre = cf.Position
+		local fwd = (c.PrimaryPart.CFrame.LookVector * Vector3.new(1, 0, 1))
+		fwd = fwd.Magnitude > 0.1 and fwd.Unit or Vector3.new(0, 0, -1)
+		local vs = cam.ViewportSize
+		local panelRight = (pp.AbsolutePosition.X + pp.AbsoluteSize.X) / math.max(vs.X, 1)
+		local free = math.clamp(1 - panelRight, 0.3, 1)
+		local vfov = math.rad(cam.FieldOfView)
+		local tanH = math.tan(vfov / 2) * (vs.X / math.max(vs.Y, 1))
+		-- the car seen from the side at an angle: use its diagonal, and leave a margin round it
+		local r = math.sqrt(size.X ^ 2 + size.Z ^ 2) * 0.5 + 1.5
+		local dist = math.max(r / (tanH * free * 0.62), (r * 0.8 + 2) / math.tan(vfov / 2), 14)
+		local dir = (CFrame.Angles(0, yaw, 0) * CFrame.Angles(-pitch, 0, 0)):VectorToWorldSpace(Vector3.new(0, 0, 1))
+		local base = CFrame.lookAt(centre, centre + fwd)
+		local eye = centre + base:VectorToWorldSpace(dir) * dist
+		local look = CFrame.lookAt(eye, centre)
+		-- move the car into the space right of the panel
+		local ndc = (panelRight + 1) / 2 * 2 - 1
+		cam.CameraType = Enum.CameraType.Scriptable
+		cam.CFrame = look * CFrame.new(-ndc * dist * tanH, 0, 0)
+		-- walls / posts between the camera and the car fade out (your screen only)
+		local seen = {}
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		local skip = { c, player.Character }
+		for _ = 1, 6 do
+			rp.FilterDescendantsInstances = skip
+			local hit = workspace:Raycast(cam.CFrame.Position, centre - cam.CFrame.Position, rp)
+			if not hit or not hit.Instance:IsA("BasePart") then break end
+			seen[hit.Instance] = true
+			if not faded[hit.Instance] then faded[hit.Instance] = hit.Instance.LocalTransparencyModifier end
+			hit.Instance.LocalTransparencyModifier = 0.85
+			table.insert(skip, hit.Instance)
+		end
+		for p, was in faded do
+			if not seen[p] then p.LocalTransparencyModifier = was; faded[p] = nil end
+		end
+	end)
+	for _, g in player.PlayerGui:GetChildren() do
+		if g:IsA("ScreenGui") and g ~= gui and g.Enabled and g.Name ~= "Chat" and g.Name ~= "BubbleChat" then
+			g.Enabled = false
+			table.insert(hidden, g)
+		end
+	end
+	-- dealership screens other than the garage
+	for _, o in gui:GetChildren() do
+		if o ~= pp and o:IsA("GuiObject") and o.Visible then o.Visible = false; table.insert(hidden, o) end
+	end
+end
+local function stopCam()
+	if camOn then
+		camOn = false
+		RunService:UnbindFromRenderStep("GarageCam")
+		for p, was in faded do if p.Parent then p.LocalTransparencyModifier = was end end
+		table.clear(faded)
+		local cam = workspace.CurrentCamera
+		if savedCam then
+			cam.CameraType = savedCam.type == Enum.CameraType.Scriptable and Enum.CameraType.Custom or savedCam.type
+			if savedCam.subject and savedCam.subject.Parent then cam.CameraSubject = savedCam.subject end
+			cam.FieldOfView = savedCam.fov
+		end
+	end
+	for _, g in hidden do
+		if g.Parent then
+			if g:IsA("ScreenGui") then g.Enabled = true else g.Visible = true end
+		end
+	end
+	table.clear(hidden)
+	dragging = false
+end
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not camOn or processed then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		lastPos = input.Position
+	end
+end)
+UserInputService.InputChanged:Connect(function(input)
+	if not camOn or not dragging then return end
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		local d = input.Position - (lastPos or input.Position)
+		lastPos = input.Position
+		yaw -= d.X * 0.01
+		pitch = math.clamp(pitch + d.Y * 0.006, math.rad(2), math.rad(55))
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+end)
+local hint = label(gui, { Name = "GarageHint", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -14, 1, -12), Size = UDim2.fromOffset(240, 22), TextXAlignment = Enum.TextXAlignment.Right,
+	Font = Enum.Font.GothamBold, TextSize = 14, TextStrokeTransparency = 0.4, Text = TOUCH_UI and "Drag to look round your car" or "Drag to look round your car", Visible = false })
+
+local function openPaint()
+	pp.Visible = true
+	showTab(curTab or "Paint")
+end
+local wasOpen = false
+pp:GetPropertyChangedSignal("Visible"):Connect(function()
+	if pp.Visible and not wasOpen then
+		wasOpen = true
+		startCam()
+		hint.Visible = camOn
+	elseif not pp.Visible and wasOpen then
+		wasOpen = false
+		hint.Visible = false
+		sel = nil
+		task.spawn(call, "GarageEnd", "")
+		stopCam()
+	end
+end)
+ppClose.Activated:Connect(function() pp.Visible = false end)
 -- every dealership prompt (cashier, paint kiosk, car stands), however late it streams in
 game:GetService("ProximityPromptService").PromptTriggered:Connect(function(pr)
 	if not (dealer and pr:IsDescendantOf(dealer)) then return end

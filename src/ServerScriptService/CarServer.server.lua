@@ -175,6 +175,8 @@ local function setupCar(car)
 	applyBrakeReverse(car, state)
 	applyHeadlights(car, state)
 	car:GetAttributeChangedSignal("EngineOn"):Connect(function() applyHeadlights(car, state) end)
+	-- (4 Dec) a new headlight colour from the garage shows straight away
+	car:GetAttributeChangedSignal("Looks"):Connect(function() applyHeadlights(car, state) end)
 
 	seat:GetPropertyChangedSignal("Occupant"):Connect(function()
 		local humanoid = seat.Occupant
@@ -374,6 +376,89 @@ local function laneSpot(car)
 	return best
 end
 
+-- (3 Dec, creator's friend: "cannot respawn her car at rustvale, it puts her on the highway") Rustvale's streets,
+-- the forest tracks and other dirt roads are terrain with no lanes and no road parts, so the two searches above only
+-- ever found the highway. The minimap's road copies (ReplicatedStorage.MiniMapRoads) do cover them: find the nearest
+-- piece, then put the car on the real ground there.
+local mapCells -- [cellKey] = { pieces }
+local MAP_CELL = 64
+local function buildMapCells()
+	mapCells = {}
+	local roads = ReplicatedStorage:FindFirstChild("MiniMapRoads")
+	if not roads then return end
+	for _, p in roads:GetDescendants() do
+		if p:IsA("BasePart") and math.max(p.Size.X, p.Size.Z) >= 4 then
+			local r = math.max(p.Size.X, p.Size.Z) / 2
+			for cx = math.floor((p.Position.X - r) / MAP_CELL), math.floor((p.Position.X + r) / MAP_CELL) do
+				for cz = math.floor((p.Position.Z - r) / MAP_CELL), math.floor((p.Position.Z + r) / MAP_CELL) do
+					local k = cx .. "," .. cz
+					mapCells[k] = mapCells[k] or {}
+					table.insert(mapCells[k], p)
+				end
+			end
+		end
+	end
+end
+local function mapRoadSpot(car)
+	if not mapCells then buildMapCells() end
+	local chassis = car.PrimaryPart
+	local pos = chassis.Position
+	local look = chassis.CFrame.LookVector
+	local flat = Vector3.new(look.X, 0, look.Z)
+	flat = flat.Magnitude > 0.1 and flat.Unit or Vector3.new(0, 0, -1)
+	local options, seen = {}, {}
+	local R = 4 -- cells each way (about 250 studs)
+	local ccx, ccz = math.floor(pos.X / MAP_CELL), math.floor(pos.Z / MAP_CELL)
+	for cx = ccx - R, ccx + R do
+		for cz = ccz - R, ccz + R do
+			for _, p in mapCells[cx .. "," .. cz] or {} do
+				if not seen[p] then
+					seen[p] = true
+					local top, heading
+					if p:IsA("Part") and p.Shape == Enum.PartType.Cylinder then
+						local r = math.min(p.Size.Y, p.Size.Z) / 2 - 4
+						local off = Vector3.new(pos.X - p.Position.X, 0, pos.Z - p.Position.Z)
+						if off.Magnitude > math.max(r, 0) then off = off.Magnitude > 0 and off.Unit * math.max(r, 0) or off end
+						top = Vector3.new(p.Position.X, p.Position.Y, p.Position.Z) + off
+						heading = flat
+					else
+						local l = p.CFrame:PointToObjectSpace(pos)
+						local hx, hz = p.Size.X / 2, p.Size.Z / 2
+						top = p.CFrame:PointToWorldSpace(Vector3.new(math.clamp(l.X, -math.max(0, hx - 3), math.max(0, hx - 3)), p.Size.Y / 2, math.clamp(l.Z, -math.max(0, hz - 3), math.max(0, hz - 3))))
+						local axis = (p.Size.Z >= p.Size.X) and p.CFrame.LookVector or p.CFrame.RightVector
+						axis = Vector3.new(axis.X, 0, axis.Z)
+						heading = axis.Magnitude > 0.1 and axis.Unit * ((axis.Unit:Dot(flat) >= 0) and 1 or -1) or flat
+					end
+					local d = Vector3.new(top.X - pos.X, 0, top.Z - pos.Z).Magnitude + math.abs(top.Y - pos.Y) * 1.5
+					table.insert(options, { top = top, heading = heading, d = d })
+				 end
+			end
+		end
+	end
+	table.sort(options, function(a, b) return a.d < b.d end)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore = { car }
+	for _, pl in Players:GetPlayers() do if pl.Character then table.insert(ignore, pl.Character) end end
+	rp.FilterDescendantsInstances = ignore
+	rp.IgnoreWater = false
+	for n = 1, math.min(#options, 30) do
+		local o = options[n]
+		for _, shift in { 0, 10, -10 } do
+			local at = o.top + o.heading * shift
+			local ray = workspace:Raycast(at + Vector3.new(0, 8, 0), Vector3.new(0, -18, 0), rp)
+			if ray and ray.Material ~= Enum.Material.Water then
+				local ground = ray.Position
+				local cf = CFrame.lookAt(ground, ground + o.heading)
+				if spaceFree(cf + Vector3.new(0, 3, 0), car) then
+					return cf + Vector3.new(0, CHASSIS_ABOVE_ROAD + 0.4, 0)
+				end
+			end
+		end
+	end
+	return nil
+end
+
 local function freezeParts(car)
 	for _, p in car:GetDescendants() do
 		if p:IsA("BasePart") then
@@ -420,13 +505,15 @@ local function resetCar(car, kind, player)
 	if kind == "Road" then
 		-- (creator 2026-11-14: a reset in the mountains sent a player back to the car park, because the mountain
 		-- roads are terrain. Now the lane map is checked too, and the closer of the two spots wins.)
-		local a = nearestRoadSpot(car)
-		local b = laneSpot(car)
 		local here = chassis.Position
-		if a and b then
-			target = ((a.Position - here).Magnitude <= (b.Position - here).Magnitude) and a or b
-		else
-			target = a or b
+		-- the closest of: a road part, the AI lane map, a dirt / terrain road from the map (3 Dec: Rustvale)
+		-- (height counts extra, so a road on a different level - like the highway below Rustvale - loses)
+		local function score(cf)
+			local d = cf.Position - here
+			return Vector3.new(d.X, 0, d.Z).Magnitude + math.abs(d.Y) * 1.5
+		end
+		for _, cf in { nearestRoadSpot(car), laneSpot(car), mapRoadSpot(car) } do
+			if cf and (not target or score(cf) < score(target)) then target = cf end
 		end
 		if not target then
 			tell(player, "No free road spot nearby - sending you to the car park")

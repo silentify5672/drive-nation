@@ -552,6 +552,17 @@ local function gatherObstacles()
 				model = m, parked = not driven and still })
 		end
 	end
+	-- (4 Dec) players' bikes (BikeServer): AI cars see them like cars (a bike's forward is its X axis)
+	for _, m in CollectionService:GetTagged("Bike") do
+		local pp = m:IsDescendantOf(workspace) and m.PrimaryPart
+		if pp then
+			local ds = m:FindFirstChild("DriverSeat")
+			local driven = ds ~= nil and ds.Occupant ~= nil
+			local still = pp.AssemblyLinearVelocity.Magnitude < 0.6
+			table.insert(obstacles, { pos = pp.Position, half = 3, vel = pp.AssemblyLinearVelocity, look = flat(pp.CFrame.XVector), driven = driven,
+				model = m, parked = not driven and still })
+		end
+	end
 	for _, pl in Players:GetPlayers() do
 		local root = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
 		local hum = pl.Character and pl.Character:FindFirstChildOfClass("Humanoid")
@@ -920,10 +931,24 @@ end)
 -- (22 Nov) parking challenge bays (workspace.ParkingChallenges, parts with ReserveAI): AI cars never park in them
 local reserved = {}
 task.spawn(function()
+	-- (3 Dec, creator: "npc cars should not park where the players have to stop to get a job") the yellow job
+	-- boxes (Workspace.Jobs.JobBays, ZoneCF / ZoneSize) are kept free too: no kerb parking or car park bays in them
+	local jobs = workspace:WaitForChild("Jobs", 30)
+	local jb = jobs and jobs:WaitForChild("JobBays", 30)
+	local nJob = 0
+	for _, b in jb and jb:GetChildren() or {} do
+		local cf, size = b:GetAttribute("ZoneCF"), b:GetAttribute("ZoneSize")
+		if typeof(cf) == "CFrame" and typeof(size) == "Vector3" then
+			table.insert(reserved, { cf = cf, size = size })
+			nJob += 1
+		end
+	end
+	print(string.format("TrafficServer: %d job stop boxes kept free of AI cars", nJob))
 	local f = workspace:WaitForChild("ParkingChallenges", 30)
-	if not f then return end
-	for _, p in f:GetDescendants() do
-		if p:IsA("BasePart") and p:GetAttribute("ReserveAI") then table.insert(reserved, { cf = p.CFrame, size = p.Size }) end
+	if f then
+		for _, p in f:GetDescendants() do
+			if p:IsA("BasePart") and p:GetAttribute("ReserveAI") then table.insert(reserved, { cf = p.CFrame, size = p.Size }) end
+		end
 	end
 	local keep = {}
 	for _, b in bays do
@@ -935,7 +960,7 @@ task.spawn(function()
 		if not hit then table.insert(keep, b) end
 	end
 	if #keep ~= #bays then table.clear(bays); for _, b in keep do table.insert(bays, b) end end
-	print(string.format("TrafficServer: %d parking challenge bays kept free of AI cars", #reserved))
+	print(string.format("TrafficServer: %d parking challenge bays kept free of AI cars", #reserved - nJob))
 end)
 local function reservedNear(p)
 	for _, r in reserved do
@@ -972,7 +997,8 @@ local function maybePark(car, here)
 					local nBay = countParking()
 					if math.random() < 0.5 and nBay < 14 then
 						local free = {}
-						for _, b in bays do if bayFree(b) then table.insert(free, b) end end
+						-- (3 Dec) also checked here, in case the bays were made after the job boxes were read
+						for _, b in bays do if bayFree(b) and not reservedNear(V(b.x, 0, b.z)) then table.insert(free, b) end end
 						if #free > 0 then
 							car.parkBay = free[math.random(1, #free)]
 							car.parkBay.taken = car

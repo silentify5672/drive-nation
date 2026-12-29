@@ -345,7 +345,9 @@ do
 			while b.Parent do
 				local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 				local seat = hum and hum.SeatPart
-				local want = (seat and seat:IsA("VehicleSeat")) and UDim2.new(1, -(112 + 24), 0, 8 + 30 + 4 + 26 + 6) or onFoot
+				-- (3 Dec) passengers see the minimap too, so follow the minimap itself, not just the driver's seat
+				local inCar = player:GetAttribute("InCarMap") == true or (seat and seat:IsA("VehicleSeat"))
+				local want = inCar and UDim2.new(1, -(112 + 24), 0, 8 + 30 + 4 + 26 + 6) or onFoot
 				if b.Position ~= want then b.Position = want end
 				task.wait(0.3)
 			end

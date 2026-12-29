@@ -24,7 +24,8 @@ RunService.Heartbeat:Connect(function()
 	if not (seat and seat:IsA("VehicleSeat") and seat.Name == "DriverSeat") then if forCar then clear() end return end
 	local car = seat.Parent
 	local ch = car and car:FindFirstChild("Chassis")
-	if not ch or car:GetAttribute("InTest") then if forCar then clear() end return end
+	-- bikes keep themselves upright and level (BikeClient); the car stunt float would fight that
+	if not ch or car:GetAttribute("InTest") or car:GetAttribute("BikeId") then if forCar then clear() end return end
 	if forCar ~= car then
 		clear()
 		state, forCar = Physics.new(car, ch), car

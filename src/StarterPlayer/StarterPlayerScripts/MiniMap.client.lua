@@ -116,7 +116,7 @@ north.Parent = holder
 local nr = Instance.new("UICorner"); nr.CornerRadius = UDim.new(0.5, 0); nr.Parent = north
 
 -- --- NEW ZOOM BUTTONS SETUP ---
-local btnSize = TOUCH and 34 or 26 -- Button size based on touch vs PC input
+local btnSize = TOUCH and 28 or 26 -- Button size based on touch vs PC input
 local gap = 6                      -- Small gap between the + and - buttons
 
 -- Container frame for positioning both buttons side by side centered under the map
@@ -126,10 +126,12 @@ btnContainer.AnchorPoint = Vector2.new(1, 0.5)
 btnContainer.Position = UDim2.new(0, -8, 0.5, 0) -- just left of the minimap, halfway down
 if TOUCH then
 	-- (20 Nov) on phones the distance / pay pills sit left of the map: the buttons go under the map instead
-	btnContainer.AnchorPoint = Vector2.new(0.5, 0)
-	btnContainer.Position = UDim2.new(0.5, 0, 1, 8)
+	-- (2 Dec, creator: + / - sat on top of View / Exit / Lights) they now sit in the map's two bottom corners,
+	-- inside the map's square, so nothing below the map is covered
+	btnContainer.AnchorPoint = Vector2.new(0, 0)
+	btnContainer.Position = UDim2.fromScale(0, 0)
 end
-btnContainer.Size = UDim2.fromOffset((btnSize * 2) + gap, btnSize)
+btnContainer.Size = TOUCH and UDim2.fromScale(1, 1) or UDim2.fromOffset((btnSize * 2) + gap, btnSize)
 btnContainer.BackgroundTransparency = 1
 btnContainer.Parent = holder
 
@@ -156,6 +158,13 @@ end
 
 local zoomInBtn = createZoomButton("ZoomIn", "+", 0)
 local zoomOutBtn = createZoomButton("ZoomOut", "−", btnSize + gap)
+if TOUCH then
+	zoomInBtn.AnchorPoint = Vector2.new(0, 1)
+	zoomInBtn.Position = UDim2.new(0, -2, 1, 2)
+	zoomOutBtn.AnchorPoint = Vector2.new(1, 1)
+	zoomOutBtn.Position = UDim2.new(1, 2, 1, 2)
+	zoomInBtn.ZIndex, zoomOutBtn.ZIndex = 4, 4
+end
 
 -- Function to update button colors so they look dimmed when at maximum/minimum zoom limits
 local function updateButtonStates()
@@ -373,13 +382,16 @@ end
 local function updateRoute(pos, look)
 	-- (20 Nov, creator's friend: "the directions didn't show for a delivery") more than one marker can want a
 	-- route (the job, the tutorial goal, the next-goal line): the current JOB always wins
-	local target
+	-- (3 Dec, creator's friend: "the purple line is not updating") a place you pick yourself on the big map
+	-- (Waypoint) now wins here too, the same as on the big map: before, the minimap kept the job's line
+	local target = markerFolder:FindFirstChild("Waypoint")
+	if target and not target:IsA("Vector3Value") then target = nil end
 	local RANK = { JobTarget = 1, TutorialTarget = 2, NextGoal = 3, FirstGoal = 4 }
-	for _, v in markerFolder:GetChildren() do
+	if not target then for _, v in markerFolder:GetChildren() do
 		if v:IsA("Vector3Value") and v:GetAttribute("Route") == true then
 			if not target or (RANK[v.Name] or 2.5) < (RANK[target.Name] or 2.5) then target = v end
 		end
-	end
+	end end
 	if not target then
 		if routePts then routePts = nil; routeTarget = nil; drawRoute() end
 		return
@@ -410,18 +422,55 @@ end
 
 -- (M now opens the big map: BigMap script)
 
+-- the driver's seat of the car a passenger seat belongs to (nil for benches, chairs...). Looks up to 3 models up
+-- for a VehicleSeat that is a direct child; remembered per seat so it isn't worked out every frame.
+local carSeatCache = setmetatable({}, { __mode = "k" })
+local function carSeatOf(seat)
+	local c = carSeatCache[seat]
+	if c ~= nil then return c or nil end
+	local found = false
+	local m = seat.Parent
+	for _ = 1, 3 do
+		if not m or m == workspace then break end
+		if m:IsA("Model") then
+			for _, ch in m:GetChildren() do
+				if ch:IsA("VehicleSeat") then found = ch break end
+			end
+			if found then break end
+		end
+		m = m.Parent
+	end
+	carSeatCache[seat] = found
+	return found or nil
+end
+
 RunService.RenderStepped:Connect(function()
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local seat = hum and hum.SeatPart
-	local driving = seat and seat:IsA("VehicleSeat")
-	holder.Visible = driving and not hidden or false
+	-- (3 Dec, creator: "even the passenger of the car should be able to see the minimap") any seat in a car
+	-- counts, not just the driver's; the map follows the car (its driver's seat), wherever you sit in it
+	if seat and not seat:IsA("VehicleSeat") then seat = carSeatOf(seat) end
+	local driving = seat ~= nil
+	-- (3 Dec, creator: "players should see the minimap even while walking around") it shows on foot too:
+	-- it follows the player and turns with the camera; in a car it follows the car as before
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	holder.Visible = (driving or root ~= nil) and not hidden or false
+	-- other screens (the MAP button) move out of the map's way while it shows
+	if player:GetAttribute("MiniMapOn") ~= holder.Visible then player:SetAttribute("MiniMapOn", holder.Visible) end
+	if player:GetAttribute("InCarMap") ~= (driving and holder.Visible) then player:SetAttribute("InCarMap", driving and holder.Visible) end
 	if not holder.Visible then return end
-	local pos = seat.Position
-	local look = seat.CFrame.LookVector * Vector3.new(1, 0, 1)
+	local pos = driving and seat.Position or root.Position
+	local look = (driving and seat.CFrame.LookVector or workspace.CurrentCamera.CFrame.LookVector) * Vector3.new(1, 0, 1)
 	if look.Magnitude < 0.1 then look = Vector3.new(0, 0, -1) end
 	look = look.Unit
-	local height = ZOOMS[zoom] / math.tan(math.rad(FOV / 2))
+	-- (3 Dec, creator: "if i zoom out too much it cant be seen") at the furthest zoom the map camera sat ~4,000
+	-- studs up, past what Roblox draws on lower graphics settings, so the map went blank. Now the camera never goes
+	-- higher than MAX_H: zoomed far out, it widens its view instead of climbing.
+	local MAX_H = 1500
+	local fov = math.max(FOV, math.deg(2 * math.atan(ZOOMS[zoom] / MAX_H)))
+	if cam.FieldOfView ~= fov then cam.FieldOfView = fov end
+	local height = ZOOMS[zoom] / math.tan(math.rad(fov / 2))
 	cam.CFrame = CFrame.lookAt(pos + Vector3.new(0, height, 0), pos, look)
 	-- north (-Z in this world) relative to where the car points
 	local ang = math.atan2(-look.X, -look.Z) -- 0 when facing north
